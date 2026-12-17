@@ -1,5 +1,13 @@
 # Capture
 
+<p align="center">
+  <img src="docs/assets/capture-overview.svg" width="100%" alt="Record a lossless master from tape · Fedora · FFmpeg · PAL composite">
+</p>
+
+<p align="center">
+  <a href="#try-the-live-preview">Live preview</a> &nbsp;·&nbsp; <a href="#how-the-viewer-shares-the-capture">Viewer</a> &nbsp;·&nbsp; <a href="#regression-checks">Tests</a> &nbsp;·&nbsp; <a href="#usb-live2-capture-pal-composite">USB-Live2</a> &nbsp;·&nbsp; <a href="#what-a-hardware-session-checks">Hardware checks</a>
+</p>
+
 Capture is a VHS capture project for Fedora. Record a lossless master once, then make viewing copies from that file. The repository includes a synthetic preview check and a PAL USB-Live2 recorder that saves timing, content and shutdown evidence for hardware verification.
 
 **Hardware verification: PENDING.** No USB-Live2 hardware is currently available. The completed checks use generated input; sustained USB recording, actual field order, physical audio sync and device shutdown still need the PAL composite checklist below.
