@@ -1,5 +1,7 @@
 # Capture
 
+<p align="center"><img src="capture.svg" alt="Capture icon" width="96" height="96"></p>
+
 <p align="center">
   <img src="docs/assets/capture-overview.svg" width="100%" alt="Record a lossless master from tape · Fedora · FFmpeg · PAL composite">
 </p>

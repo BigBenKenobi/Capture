@@ -221,10 +221,11 @@ def check_preview_frames(received, resumed):
 
 def show_preview(app, process, master, started):
     from PySide6.QtCore import QTimer
-    from PySide6.QtGui import QImage, QPixmap
+    from PySide6.QtGui import QIcon, QImage, QPixmap
     from PySide6.QtWidgets import QLabel
 
     window = QLabel("Waiting for the PAL signal…")
+    window.setWindowIcon(QIcon(str(Path(__file__).resolve().parents[1] / "capture.svg")))
     window.setWindowTitle("Capture · Synthetic PAL preview")
     window.setFixedSize(WIDTH, HEIGHT)
     window.show()

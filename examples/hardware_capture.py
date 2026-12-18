@@ -248,7 +248,7 @@ class StopRequest:
 
 def make_window(stop):
     try:
-        from PySide6.QtGui import QImage, QPixmap
+        from PySide6.QtGui import QIcon, QImage, QPixmap
         from PySide6.QtWidgets import QApplication, QLabel, QPushButton, QVBoxLayout, QWidget
     except ImportError as error:
         raise RuntimeError("Install PySide6 for the viewer, or use --headless.") from error
@@ -256,6 +256,7 @@ def make_window(stop):
     class Window(QWidget):
         def __init__(self):
             super().__init__()
+            self.setWindowIcon(QIcon(str(Path(__file__).resolve().parents[1] / "capture.svg")))
             self.setWindowTitle("Capture · PAL USB-Live2 verification")
             self.picture = QLabel("Waiting for video…")
             self.picture.setFixedSize(preview.WIDTH, preview.HEIGHT)
