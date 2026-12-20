@@ -133,9 +133,40 @@ class ShutdownChecks(unittest.TestCase):
                 self.assertEqual(command[index + 1], "-1700000000.125000")
         graph = command[command.index("-filter_complex") + 1]
         self.assertIn("[p]yadif=mode=send_frame:parity=bff", graph)
-        self.assertNotIn("STARTPTS", graph)
+        # Only the audio restamp may use STARTPTS, and it must keep the absolute start.
+        self.assertEqual(graph.count("STARTPTS"), 1)
+        self.assertIn("[1:a]asetpts=STARTPTS+N/SR/TB,asplit=2[am][aa]", graph)
+        self.assertNotIn("-framerate", command)
+        self.assertNotIn("-channels", command)
+        self.assertEqual(command[command.index("-ch_layout") + 1], "stereo")
+        # The raw, jittery device stamps go only to the drift evidence, never to a muxer.
+        raw = command.index("-stats_enc_pre")
+        self.assertEqual(command[raw - 4:raw - 2], ["-map", "1:a"])
+        self.assertEqual(command[raw + 4:raw + 7], ["-f", "null", "-"])
         self.assertNotIn("setfield", graph)
         self.assertNotIn("async", graph)
+
+    def test_audio_clock_drift_ignores_jitter_and_measures_trend(self):
+        directory = TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+
+        def evidence(name, drift_per_second):
+            path = Path(directory.name) / name
+            lines, samples = [], 0
+            for frame in range(30000):
+                time_ = samples / 48000
+                jitter = (-0.008, 0.003, -0.001, 0.002)[frame % 4]
+                stamp = round((1797729343 + time_ + jitter + drift_per_second * time_) * 48000)
+                lines.append(f"{frame} 1/48000 {stamp} {samples} 96")
+                samples += 96
+            path.write_text("\n".join(lines) + "\n")
+            return hardware.audio_clock_drift(path)
+
+        steady = evidence("steady.txt", 0)
+        # Medians cancel the jitter to within its spread, far inside the 100 ms budget.
+        self.assertLess(abs(steady["drift_seconds"]), 0.005)
+        self.assertAlmostEqual(steady["jitter_max_seconds"] - steady["jitter_min_seconds"], 0.011, places=4)
+        self.assertAlmostEqual(evidence("drifting.txt", 0.002)["drift_seconds"], 0.002 * 55, delta=0.005)
 
 
 class CompletionChecks(unittest.TestCase):

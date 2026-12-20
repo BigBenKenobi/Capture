@@ -27,6 +27,8 @@ TIME_TOLERANCE = Fraction(1, 1000)  # Matroska's millisecond time base.
 STALL_SECONDS = 3
 RECOVERY_SECONDS = 1.5
 END_LAG_SECONDS = 0.5  # Allow final packet boundaries and capture buffering, not a missing tail.
+MAX_AUDIO_DRIFT_SECONDS = 0.1  # Same budget as the A/V clock-span check.
+DRIFT_WINDOW_SECONDS = 5  # Median raw-stamp offset over this much audio at each end.
 
 
 @dataclass(frozen=True)
@@ -106,7 +108,7 @@ def capture_command(args, origin):
         source = source.replace("c=stereo[out1]", f"c=stereo,asetpts=PTS+({origin:.6f}+0.12)/TB[out1]")
         command += ["-readrate", "1", "-readrate_initial_burst", "0.000001", "-readrate_catchup", "1",
                     "-f", "lavfi", "-i", source]
-        audio = "0:a:0"
+        audio = "0:a"
     else:
         # PAL fixes 25 fps; em28xx USB-Live2 units (2040:c220) reject VIDIOC_S_PARM, so no -framerate.
         # FFmpeg 9 removed the ALSA -channels option; -ch_layout works on 8.x and 9.x.
@@ -115,22 +117,30 @@ def capture_command(args, origin):
                     "-video_size", "720x576", "-i", args.video,
                     "-thread_queue_size", "128", "-f", "alsa", "-sample_rate", "48000",
                     "-ch_layout", "stereo", "-i", args.audio]
-        audio = "1:a:0"
+        audio = "1:a"
     # fps may round the first absolute PTS down by less than one preview frame.
     tag = f"max(0,floor((t-{origin:.6f})*1000+0.5))"
+    # ALSA stamps each period with the wall clock, which jitters by several ms and can
+    # step backwards. PCM is sample-continuous, so keep the first absolute stamp and
+    # derive the rest from the sample count. The raw stamps are logged separately below
+    # so drift of the device's sample clock is still measured (audio_clock_drift).
     filters = ("[0:v]format=yuv422p,setsar=16/15,split=3[m][p][audit];"
+               f"[{audio}]asetpts=STARTPTS+N/SR/TB,asplit=2[am][aa];"
                f"[p]{preview.preview_filter(args.field_order, TAG_BITS, tag)}[screen]")
     command += ["-filter_complex", filters]
     # Both recording and input audit receive exactly the same single timestamp shift.
     common = ["-pix_fmt", "yuv422p", "-fps_mode", "passthrough", "-enc_time_base:v", "1:1000000",
               "-c:a", "pcm_s16le", "-ar", "48000", "-ac", "2", "-avoid_negative_ts", "disabled",
               "-output_ts_offset", f"{-origin:.6f}"]
-    command += ["-map", "[m]", "-map", audio, "-c:v", "ffv1", "-level", "3", "-slicecrc", "1",
+    command += ["-map", "[m]", "-map", "[am]", "-c:v", "ffv1", "-level", "3", "-slicecrc", "1",
                 *common, "-cluster_time_limit", "100", "-flush_packets", "1",
                 "-max_interleave_delta", "100000", str(root / "master.mkv")]
     # Small, sequential audit file: no second device read and no second recording.
-    command += ["-map", "[audit]", "-map", audio, "-c:v", "rawvideo", "-threads:v", "1", *common,
+    command += ["-map", "[audit]", "-map", "[aa]", "-c:v", "rawvideo", "-threads:v", "1", *common,
                 "-f", "framehash", "-hash", "sha256", "-flush_packets", "1", str(root / "source.framehash")]
+    # Raw device stamps for the drift check: a per-frame stats line each, no audio is stored.
+    command += ["-map", audio, "-c:a", "pcm_s16le", "-stats_enc_pre", str(root / "audio-clock.txt"),
+                "-stats_enc_pre_fmt", "{n} {tb} {pts} {sn} {samp}", "-f", "null", "-"]
     command += ["-map", "[screen]", "-c:v", "rawvideo", "-threads:v", "1", "-fps_mode", "passthrough",
                 "-f", "fifo", "-fifo_format", "rawvideo", "-queue_size", "2",
                 "-drop_pkts_on_overflow", "1", "pipe:1"]
@@ -434,6 +444,26 @@ def record(args, origin, command):
     return report
 
 
+def audio_clock_drift(path):
+    """Raw ALSA stamp minus sample-count time, start versus end; jitter cancels in the medians."""
+    offsets = []
+    with path.open() as evidence:
+        for line in evidence:
+            _, base, pts, samples, _ = line.split()
+            base = Fraction(base)
+            offsets.append((int(samples) / 48000, int(pts) * base))
+    if not offsets:
+        raise RuntimeError("No raw audio clock evidence was recorded.")
+    first = offsets[0][1]
+    offsets = [(time, float(stamp - first) - time) for time, stamp in offsets]
+    end = offsets[-1][0]
+    head = sorted(value for time, value in offsets if time <= DRIFT_WINDOW_SECONDS)
+    tail = sorted(value for time, value in offsets if time >= end - DRIFT_WINDOW_SECONDS)
+    values = [value for _, value in offsets]
+    return {"sample_seconds": end, "drift_seconds": tail[len(tail) // 2] - head[len(head) // 2],
+            "jitter_min_seconds": min(values), "jitter_max_seconds": max(values)}
+
+
 def finish_checks(report, duration):
     """Require both tracks through the stop request, independently of audit equality."""
     report["requested_duration_seconds"] = duration
@@ -627,6 +657,10 @@ def main(argv=None):
             report["errors"].append("Captured input has timestamp discontinuities; inspect the master timing report.")
         if abs(report["master"]["relative_clock_span_error_seconds"]) > 0.1:
             report["errors"].append("Audio/video clock span errors differ by more than 100 ms; review drift.")
+        clock = report["audio_clock"] = audio_clock_drift(args.output / "audio-clock.txt")
+        if abs(clock["drift_seconds"]) > MAX_AUDIO_DRIFT_SECONDS:
+            report["errors"].append(f"Audio sample clock drifted {clock['drift_seconds'] * 1000:+.0f} ms from the "
+                                    f"device timestamps; maximum allowed is {MAX_AUDIO_DRIFT_SECONDS * 1000:.0f} ms.")
     except (RuntimeError, OSError, ValueError, subprocess.SubprocessError) as error:
         report["errors"].append(str(error))
     warnings = [line for line in (args.output / "capture.log").read_text(errors="replace").splitlines()
