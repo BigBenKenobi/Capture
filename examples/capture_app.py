@@ -25,6 +25,7 @@ import time
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import hardware_capture as hardware  # noqa: E402
 import preview_check as preview  # noqa: E402
+from convert_tab import ConvertTab  # noqa: E402
 
 from PySide6.QtCore import QObject, QSettings, Qt, QTimer, QUrl, Signal  # noqa: E402
 from PySide6.QtGui import QColor, QDesktopServices, QFont, QImage, QPainter, QPixmap  # noqa: E402
@@ -294,7 +295,7 @@ def stat_label():
 # ---------------------------------------------------------------- Record tab
 
 class RecordTab(QWidget):
-    recorded = Signal(str)
+    recorded = Signal(str, bool)  # session folder, checks passed
 
     def __init__(self, settings):
         super().__init__()
@@ -568,7 +569,7 @@ class RecordTab(QWidget):
             info = dict(self.tape_info, finished=datetime.now().isoformat(timespec="seconds"),
                         checks="pass" if stopped_early else verdict)
             hardware.write_json(self.output / "tape.json", info)
-            self.recorded.emit(str(self.output))
+            self.recorded.emit(str(self.output), verdict == "pass" or stopped_early)
         self.set_state("idle")
         self.restart_idle()
 
@@ -603,7 +604,7 @@ class LibraryTab(QWidget):
         layout = QVBoxLayout(self)
         layout.addWidget(self.list)
         layout.addLayout(buttons)
-        record.recorded.connect(lambda _: self.refresh())
+        record.recorded.connect(lambda *_: self.refresh())
         self.refresh()
 
     def refresh(self):
@@ -647,20 +648,35 @@ class MainWindow(QMainWindow):
         tabs = QTabWidget()
         self.record = RecordTab(self.settings)
         tabs.addTab(self.record, "Record")
-        convert = QLabel("Convert (FFmpeg presets and a queue) is coming next.")
-        convert.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        tabs.addTab(convert, "Convert")
-        tabs.addTab(LibraryTab(self.record), "Library")
+        self.convert = ConvertTab(self.settings, lambda: self.record.root)
+        self.record.recorded.connect(self.convert.recorded)
+        tabs.addTab(self.convert, "Convert")
+        self.library = LibraryTab(self.record)
+        tabs.addTab(self.library, "Library")
+        convert = QPushButton("Convert…")
+        convert.clicked.connect(lambda: self.open_in_convert(tabs))
+        self.library.layout().itemAt(1).layout().insertWidget(2, convert)
         self.setCentralWidget(tabs)
         self.resize(1100, 640)
 
+    def open_in_convert(self, tabs):
+        item = self.library.list.currentItem()
+        if item:
+            self.convert.set_source(Path(item.data(Qt.ItemDataRole.UserRole)) / "master.mkv")
+            tabs.setCurrentWidget(self.convert)
+
     def closeEvent(self, event):
+        if self.convert.busy() and QMessageBox.question(
+                self, "Conversion running", "Stop the conversion queue and close?") != QMessageBox.StandardButton.Yes:
+            event.ignore()
+            return
         if self.record.busy():
             QMessageBox.information(self, "Recording in progress",
                                     "Stop the recording and wait for the check to finish before closing.")
             event.ignore()
             return
         self.record.shutdown()
+        self.convert.shutdown()
         event.accept()
 
 

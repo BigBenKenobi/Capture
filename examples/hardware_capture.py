@@ -28,6 +28,7 @@ STALL_SECONDS = 3
 RECOVERY_SECONDS = 1.5
 END_LAG_SECONDS = 0.5  # Allow final packet boundaries and capture buffering, not a missing tail.
 DRIFT_WINDOW_SECONDS = 5  # Median raw-stamp offset over this much audio at each end.
+MAX_RELATIVE_CLOCK_PPM = 100  # Audio/video span difference allowed on long tapes.
 MAX_AUDIO_TRACKING_SECONDS = 0.02  # Restamped master audio versus device stamps, either end.
 METER_PIPE = "pipe:METER"  # Replaced by record() with the meter pipe's real descriptor.
 METER_RATE = 8000
@@ -740,8 +741,15 @@ def validate_session(args, origin, report):
             review_clips(args.output, report["master"]["video"]["end_pts"])
         if any(report["master"][track]["discontinuities"] for track in ("video", "audio")):
             report["errors"].append("Captured input has timestamp discontinuities; inspect the master timing report.")
-        if abs(report["master"]["relative_clock_span_error_seconds"]) > 0.1:
-            report["errors"].append("Audio/video clock span errors differ by more than 100 ms; review drift.")
+        # Audio deliberately follows the device's sample clock (measured ~50 ppm fast), so
+        # its span grows apart from the video's by that rate; the tracking check below
+        # is what proves sync. Allow 100 ms or 100 ppm, whichever is larger.
+        span = report["master"]["video"]["end_pts"] - report["master"]["video"]["first_pts"]
+        allowed = max(0.1, span * MAX_RELATIVE_CLOCK_PPM / 1e6)
+        report["master"]["relative_clock_span_allowed_seconds"] = allowed
+        if abs(report["master"]["relative_clock_span_error_seconds"]) > allowed:
+            report["errors"].append(f"Audio/video clock span errors differ by more than {allowed * 1000:.0f} ms; "
+                                    "review drift.")
         clock = report["audio_clock"] = audio_timing(args.output, origin)
         worst = max(abs(clock["master_minus_device_start_seconds"]), abs(clock["master_minus_device_end_seconds"]))
         if worst > MAX_AUDIO_TRACKING_SECONDS:

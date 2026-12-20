@@ -14,6 +14,18 @@ Capture is a VHS capture project for Fedora. Record a lossless master once, then
 
 **Hardware verification: PENDING.** No USB-Live2 hardware is currently available. The completed checks use generated input; sustained USB recording, actual field order, physical audio sync and device shutdown still need the PAL composite checklist below.
 
+## The Capture app
+
+```bash
+python3 examples/capture_app.py
+```
+
+A desktop app for recording and compressing tapes, in three tabs:
+
+- **Record** shows the USB-Live2 picture and stereo level meters as soon as it opens. Name the tape, choose when to stop (until Stop, or a tape length such as E-180), and press Record. It records the same lossless FFV1 + PCM master as `hardware_capture.py`, with the preview stall tests switched off, and shows elapsed time, master size, free disk space and how many hours of tape still fit. After Stop it checks the master and shows pass or fail. Each session folder gets a `tape.json` with the tape name.
+- **Convert** compresses a master with FFmpeg, like a small HandBrake: presets (H.265, H.265 on NVIDIA, H.264, AV1), quality, speed, deinterlace (bwdif 50p or 25p, or keep fields with H.264), crop, denoise, audio (AAC, Opus, FLAC) and MP4 or MKV. A before/after frame previews the settings. Jobs run in a queue with progress and time left, and by default a conversion is queued after each good recording. The copy is saved next to the master, which is always kept, with the exact command in `<name>.convert.json`.
+- **Library** lists past tapes with their check result, and plays, opens or converts them.
+
 ## Try the live preview
 
 On Linux, use Python 3 with PySide6 and put both `ffmpeg` and `ffprobe` on `PATH`. The offscreen check and regression tests have been run on Fedora 44 x86_64 with Python 3.14.10, PySide6 6.11.2 (`python3-pyside6-6.11.2-1.fc44`) and FFmpeg/ffprobe 8.1.3 (`ffmpeg-free-8.1.3-3.fc44`). Other builds must provide the capabilities below; the version number alone is not enough.
