@@ -108,11 +108,13 @@ def capture_command(args, origin):
                     "-f", "lavfi", "-i", source]
         audio = "0:a:0"
     else:
+        # PAL fixes 25 fps; em28xx USB-Live2 units (2040:c220) reject VIDIOC_S_PARM, so no -framerate.
+        # FFmpeg 9 removed the ALSA -channels option; -ch_layout works on 8.x and 9.x.
         command += ["-thread_queue_size", "128", "-f", "v4l2", "-timestamps", "abs",
                     "-standard", "PAL", "-channel", str(args.input), "-input_format", "yuyv422",
-                    "-video_size", "720x576", "-framerate", "25", "-i", args.video,
+                    "-video_size", "720x576", "-i", args.video,
                     "-thread_queue_size", "128", "-f", "alsa", "-sample_rate", "48000",
-                    "-channels", "2", "-i", args.audio]
+                    "-ch_layout", "stereo", "-i", args.audio]
         audio = "1:a:0"
     # fps may round the first absolute PTS down by less than one preview frame.
     tag = f"max(0,floor((t-{origin:.6f})*1000+0.5))"
