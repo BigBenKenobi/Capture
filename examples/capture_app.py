@@ -28,7 +28,7 @@ import preview_check as preview  # noqa: E402
 from convert_tab import ConvertTab  # noqa: E402
 
 from PySide6.QtCore import QObject, QSettings, Qt, QTimer, QUrl, Signal  # noqa: E402
-from PySide6.QtGui import QColor, QDesktopServices, QFont, QImage, QPainter, QPixmap  # noqa: E402
+from PySide6.QtGui import QColor, QDesktopServices, QImage, QPainter, QPixmap  # noqa: E402
 from PySide6.QtWidgets import (  # noqa: E402
     QApplication, QComboBox, QFileDialog, QFormLayout, QFrame, QGridLayout, QGroupBox, QHBoxLayout,
     QLabel, QLineEdit, QListWidget, QListWidgetItem, QMainWindow, QMessageBox, QPushButton,
@@ -256,7 +256,7 @@ class PreviewView(QLabel):
         self.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.setMinimumSize(480, 360)
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
-        self.setStyleSheet("background: black; color: #888; border-radius: 6px;")
+        self.setStyleSheet("background: #000; color: #777; border-radius: 10px;")
         self.image = None
 
     def show_frame(self, pixels):
@@ -285,10 +285,24 @@ class PreviewView(QLabel):
         super().resizeEvent(event)
 
 
+def dot(colour):
+    """A small status dot for list items."""
+    from PySide6.QtGui import QIcon
+    pixmap = QPixmap(16, 16)
+    pixmap.fill(Qt.GlobalColor.transparent)
+    painter = QPainter(pixmap)
+    painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+    painter.setBrush(QColor(colour))
+    painter.setPen(Qt.PenStyle.NoPen)
+    painter.drawEllipse(3, 3, 10, 10)
+    painter.end()
+    return QIcon(pixmap)
+
+
 def stat_label():
     label = QLabel("—")
     label.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
-    label.setFont(QFont("monospace"))
+    label.setObjectName("stat")
     return label
 
 
@@ -395,7 +409,7 @@ class RecordTab(QWidget):
         self.bridge.preview_failed.connect(self.preview_failed)
 
         self.root = Path(settings.value("output_root", str(REPO / "captures")))
-        self.folder.setText(self.short(self.root))
+        self.show_folder()
         self.tick = QTimer(self, interval=1000)
         self.tick.timeout.connect(self.refresh_disk)
         self.tick.start()
@@ -410,11 +424,16 @@ class RecordTab(QWidget):
         home = str(Path.home())
         return str(path).replace(home, "~", 1)
 
+    def show_folder(self):
+        self.folder.setText("📁  " + "/".join(self.root.parts[-2:]))
+        self.folder.setToolTip(str(self.root))
+
     def style_button(self, mode):
-        colour = {"record": "#c62828", "stop": "#424242", "busy": "#616161"}[mode]
+        colour = {"record": "#e53935", "stop": "#3a3d44", "busy": "#2f3238"}[mode]
         self.button.setStyleSheet(f"QPushButton {{ background: {colour}; color: white; font-size: 18px;"
                                   "font-weight: 600; border-radius: 8px; }"
-                                  "QPushButton:disabled { color: #bbb; }")
+                                  "QPushButton:hover { background: " + ("#ef5350" if mode == "record" else "#44474f") + "; }"
+                                  "QPushButton:disabled { color: #9a9ca3; }")
 
     def set_light(self, colour, text):
         self.signal_light.setText(f"<span style='color:{colour}; font-size:16px'>●</span> {text}")
@@ -424,7 +443,7 @@ class RecordTab(QWidget):
         if chosen:
             self.root = Path(chosen)
             self.settings.setValue("output_root", chosen)
-            self.folder.setText(self.short(self.root))
+            self.show_folder()
             self.refresh_disk()
 
     def stop_seconds(self):
@@ -453,12 +472,12 @@ class RecordTab(QWidget):
         self.video, self.audio = find_devices()
         if not self.video or not self.audio:
             self.device_label.setText("USB-Live2 not found")
-            self.set_light("#c62828", "No capture device")
+            self.set_light("#ef5350", "No capture device")
             self.view.clear_frame("Plug in the USB-Live2")
             QTimer.singleShot(3000, self.restart_idle)
             return
         self.device_label.setText(f"USB-Live2 · {self.input.currentText()} · PAL 576i")
-        self.set_light("#2e7d32", "Preview")
+        self.set_light("#66bb6a", "Preview")
         try:
             self.idle = IdlePreview(self.video, self.audio, self.input.currentData(), self.field.currentData(),
                                     self.bridge)
@@ -468,7 +487,7 @@ class RecordTab(QWidget):
     def preview_failed(self, message):
         if self.state != "idle":
             return
-        self.set_light("#ef6c00", "Preview stopped")
+        self.set_light("#ffa726", "Preview stopped")
         self.view.clear_frame(f"Preview stopped:\n{message}\nRetrying…")
         if self.idle:
             self.idle.close()
@@ -507,7 +526,7 @@ class RecordTab(QWidget):
         self.result.setText("")
         self.open_folder.setVisible(False)
         self.set_state("starting")
-        self.set_light("#c62828", "REC")
+        self.set_light("#ef5350", "REC")
         args = Namespace(list_devices=False, video=self.video, audio=self.audio, input=self.input.currentData(),
                          field_order=self.field.currentData(), output=output, duration=self.duration,
                          stall_after=0, stall_every=60, headless=True, synthetic=False, review_clips=False,
@@ -524,7 +543,7 @@ class RecordTab(QWidget):
                 hardware.write_json(self.output / "tape.json", self.tape_info)
         elif phase == "checking":
             self.set_state("checking")
-            self.set_light("#1565c0", "Checking")
+            self.set_light("#42a5f5", "Checking")
             self.view.clear_frame("Recording saved.\nChecking the master… (about 1 min per 10 min of tape)")
 
     def show_status(self, values):
@@ -553,7 +572,7 @@ class RecordTab(QWidget):
         verdict = report.get("automatic_checks", "fail")
         stopped_early = verdict == "incomplete" and not report.get("errors")
         if verdict == "pass" or stopped_early:
-            text = "<b style='color:#2e7d32'>✔ Saved and checked.</b>"
+            text = "<b style='color:#66bb6a'>✔ Saved and checked.</b>"
             if stopped_early:
                 text += " Stopped before the timer."
             clock_info = report.get("audio_clock", {})
@@ -561,7 +580,7 @@ class RecordTab(QWidget):
                 text += (f"<br>Audio tracks the device clock to "
                          f"{max(abs(clock_info['master_minus_device_start_seconds']), abs(clock_info['master_minus_device_end_seconds'])) * 1000:.1f} ms.")
         else:
-            text = "<b style='color:#c62828'>✘ Checks failed.</b><br>" + "<br>".join(
+            text = "<b style='color:#ef5350'>✘ Checks failed.</b><br>" + "<br>".join(
                 report.get("errors", [])[:5])
         self.result.setText(text)
         self.open_folder.setVisible(bool(self.output and self.output.exists()))
@@ -590,6 +609,8 @@ class LibraryTab(QWidget):
         self.record = record
         self.list = QListWidget()
         self.list.itemDoubleClicked.connect(self.play)
+        self.list.setTextElideMode(Qt.TextElideMode.ElideNone)
+        self.list.setWordWrap(True)
         play = QPushButton("Play master")
         play.clicked.connect(lambda: self.play(self.list.currentItem()))
         folder = QPushButton("Open folder")
@@ -621,10 +642,14 @@ class LibraryTab(QWidget):
             checks = tape.get("checks")
             if not checks and (path / "report.json").exists():
                 checks = json.loads((path / "report.json").read_text()).get("automatic_checks")
-            mark = {"pass": "✔", "fail": "✘"}.get(checks, "•")
+            verdict, colour = {"pass": ("Checks passed", "#66bb6a"), "fail": ("Checks failed", "#ef5350")}.get(
+                checks, ("Not checked", "#9a9ca3"))
             size = human_bytes((path / "master.mkv").stat().st_size)
-            when = datetime.fromtimestamp((path / "master.mkv").stat().st_mtime).strftime("%d %b %Y %H:%M")
-            item = QListWidgetItem(f"{mark}  {tape.get('tape', path.name)}    {when}    {size}")
+            when = datetime.fromtimestamp((path / "master.mkv").stat().st_mtime).strftime("%d %b %Y, %H:%M")
+            copies = sorted(p.suffix[1:].upper() for p in path.iterdir() if p.suffix in (".mp4", ".mkv")
+                            and p.name != "master.mkv")
+            extra = f"  ·  copies: {', '.join(copies)}" if copies else ""
+            item = QListWidgetItem(dot(colour), f"{tape.get('tape', path.name)}\n{when}  ·  {size}  ·  {verdict}{extra}")
             item.setData(Qt.ItemDataRole.UserRole, str(path))
             self.list.addItem(item)
 
@@ -680,9 +705,62 @@ class MainWindow(QMainWindow):
         event.accept()
 
 
+THEME = """
+* { font-size: 13px; }
+QMainWindow, QWidget { background: #17181b; color: #e6e6e6; }
+QTabWidget::pane { border: none; border-top: 1px solid #2a2c31; }
+QTabBar::tab { background: transparent; color: #9a9ca3; padding: 10px 22px; border: none;
+               border-bottom: 2px solid transparent; font-size: 14px; }
+QTabBar::tab:selected { color: #ffffff; border-bottom: 2px solid #e53935; }
+QTabBar::tab:hover:!selected { color: #d0d0d0; }
+QGroupBox { background: #202226; border: 1px solid #2a2c31; border-radius: 10px; margin-top: 22px;
+            padding: 12px 10px 10px 10px; font-weight: 600; }
+QGroupBox::title { subcontrol-origin: margin; left: 4px; top: 2px; color: #9a9ca3; }
+QGroupBox QWidget { background: transparent; }
+QLineEdit, QComboBox, QSpinBox { background: #2a2c31; border: 1px solid #34363c; border-radius: 6px;
+                                 padding: 5px 8px; min-height: 20px; selection-background-color: #e53935; }
+QLineEdit:focus, QComboBox:focus, QSpinBox:focus { border: 1px solid #e53935; }
+QComboBox::drop-down { border: none; width: 24px; }
+QComboBox::down-arrow { image: url(ASSETS/chevron-down.svg); width: 12px; height: 12px; }
+QSpinBox { padding-right: 4px; }
+QSpinBox::up-button, QSpinBox::down-button { width: 0; border: none; }
+QComboBox QAbstractItemView { background: #2a2c31; border: 1px solid #34363c; selection-background-color: #3a3d44; }
+QPushButton { background: #2f3238; border: 1px solid #3a3d44; border-radius: 6px; padding: 7px 14px; }
+QPushButton:hover { background: #383b42; }
+QPushButton:pressed { background: #26282d; }
+QPushButton:disabled { color: #6b6d73; }
+QPushButton#primary { background: #e53935; border: none; color: white; font-weight: 600; }
+QPushButton#primary:hover { background: #ef5350; }
+QListWidget { background: #202226; border: 1px solid #2a2c31; border-radius: 8px; padding: 4px; }
+QListWidget::item { padding: 8px; border-radius: 6px; }
+QListWidget::item:selected { background: #3a3d44; color: white; }
+QListWidget::item:hover:!selected { background: #282a2f; }
+QProgressBar { background: #2a2c31; border: none; border-radius: 5px; height: 10px; text-align: center;
+               color: transparent; }
+QProgressBar::chunk { background: #e53935; border-radius: 5px; }
+QSlider::groove:horizontal { height: 4px; background: #34363c; border-radius: 2px; }
+QSlider::sub-page:horizontal { background: #e53935; border-radius: 2px; }
+QSlider::handle:horizontal { background: #ffffff; width: 14px; height: 14px; margin: -5px 0; border-radius: 7px; }
+QCheckBox::indicator { width: 16px; height: 16px; border-radius: 4px; border: 1px solid #4a4d55; background: #2a2c31; }
+QCheckBox::indicator:checked { background: #e53935; border: 1px solid #e53935; image: url(ASSETS/check.svg); }
+QScrollBar:vertical { background: transparent; width: 10px; margin: 2px; }
+QScrollBar::handle:vertical { background: #3a3d44; border-radius: 4px; min-height: 30px; }
+QScrollBar::add-line, QScrollBar::sub-line { height: 0; width: 0; }
+QScrollBar::add-page, QScrollBar::sub-page { background: transparent; }
+QToolTip { background: #2a2c31; color: #e6e6e6; border: 1px solid #3a3d44; }
+QLabel#stat { font-family: monospace; color: #ffffff; }
+"""
+
+
+def theme():
+    return THEME.replace("ASSETS", (Path(__file__).resolve().parent / "assets").as_posix())
+
+
 def main():
     app = QApplication.instance() or QApplication(sys.argv)
     app.setApplicationName("Capture")
+    app.setStyle("Fusion")
+    app.setStyleSheet(theme())
     window = MainWindow()
     window.show()
     return app.exec()

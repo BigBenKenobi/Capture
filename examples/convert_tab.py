@@ -166,7 +166,7 @@ class Picture(QLabel if QWidget is not object else object):
         self.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.setMinimumSize(240, 180)
         self.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Ignored)
-        self.setStyleSheet("background: black; color: #888; border-radius: 4px;")
+        self.setStyleSheet("background: #000; color: #777; border-radius: 8px;")
 
     def show_picture(self, picture):
         self.picture = picture
@@ -238,6 +238,9 @@ class ConvertTab(QWidget):
         self.field.addItem("Top field first (TFF)", "tff")
         self.crops = {side: QSpinBox(minimum=0, maximum=64, singleStep=2)
                       for side in ("top", "bottom", "left", "right")}
+        for box in self.crops.values():
+            box.setFixedWidth(40)
+            box.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.denoise = QComboBox()
         self.denoise.addItems(DENOISE)
         self.audio = QComboBox()
@@ -259,12 +262,13 @@ class ConvertTab(QWidget):
         for side, box in self.crops.items():
             crop_row.addWidget(QLabel(side.capitalize()))
             crop_row.addWidget(box)
+        crop_row.addStretch()
         form.addRow("Crop (px)", crop_row)
         form.addRow("Denoise", self.denoise)
         form.addRow("Audio", self.audio)
         form.addRow("Container", self.container)
         self.warning = QLabel()
-        self.warning.setStyleSheet("color: #c62828")
+        self.warning.setStyleSheet("color: #ef5350")
         self.warning.setWordWrap(True)
         form.addRow(self.warning)
 
@@ -278,6 +282,7 @@ class ConvertTab(QWidget):
         self.auto.toggled.connect(lambda on: self.store.setValue("auto_convert", "true" if on else "false"))
 
         add = QPushButton("Add to queue")
+        add.setObjectName("primary")
         add.setMinimumHeight(40)
         add.clicked.connect(self.add_current)
         settings_box = QGroupBox("Settings")
@@ -309,6 +314,7 @@ class ConvertTab(QWidget):
         self.progress.setFormat("%p%")
         self.queue_status = QLabel("Queue empty.")
         self.start = QPushButton("Start queue")
+        self.start.setObjectName("primary")
         self.start.clicked.connect(self.toggle_queue)
         remove = QPushButton("Remove")
         remove.clicked.connect(self.remove_selected)
@@ -333,7 +339,7 @@ class ConvertTab(QWidget):
         side.setLayout(QVBoxLayout())
         side.layout().addWidget(settings_box)
         side.layout().addStretch()
-        side.setFixedWidth(420)
+        side.setFixedWidth(460)
         layout.addWidget(side)
 
         self.show_settings(Settings.from_json(self.store.value("convert_settings", Settings().to_json())))
