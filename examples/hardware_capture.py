@@ -29,6 +29,8 @@ RECOVERY_SECONDS = 1.5
 END_LAG_SECONDS = 0.5  # Allow final packet boundaries and capture buffering, not a missing tail.
 DRIFT_WINDOW_SECONDS = 5  # Median raw-stamp offset over this much audio at each end.
 MAX_AUDIO_TRACKING_SECONDS = 0.02  # Restamped master audio versus device stamps, either end.
+METER_PIPE = "pipe:METER"  # Replaced by record() with the meter pipe's real descriptor.
+METER_RATE = 8000
 AUDIO_RESTAMP = ("'st(1,if(eq(N,0),PTS,ld(0)+max((PTS-ld(0))/256,-S/SR/TB/2)));"
                  "st(0,ld(1)+S/SR/TB);ld(1)'")
 
@@ -128,9 +130,13 @@ def capture_command(args, origin):
     # and stays monotonic, while the device's sample-clock error (~46 ppm measured) is
     # still tracked instead of accumulating against the wall-clocked video.
     # Registers: 0 = previous frame end, 1 = this frame's output stamp.
+    meter = getattr(args, "meter", False)
     filters = ("[0:v]format=yuv422p,setsar=16/15,split=3[m][p][audit];"
-               f"[{audio}]asetpts={AUDIO_RESTAMP},asplit=2[am][aa];"
+               f"[{audio}]asetpts={AUDIO_RESTAMP},asplit={3 if meter else 2}[am][aa]{'[lv]' if meter else ''};"
                f"[p]{preview.preview_filter(args.field_order, TAG_BITS, tag)}[screen]")
+    if meter:
+        # Level meters only: a small, lossy copy that may drop rather than ever block capture.
+        filters += f";[lv]aresample={METER_RATE},aformat=sample_fmts=s16:channel_layouts=stereo[meter]"
     command += ["-filter_complex", filters]
     # Both recording and input audit receive exactly the same single timestamp shift.
     common = ["-pix_fmt", "yuv422p", "-fps_mode", "passthrough", "-enc_time_base:v", "1:1000000",
@@ -149,6 +155,9 @@ def capture_command(args, origin):
     command += ["-map", "[screen]", "-c:v", "rawvideo", "-threads:v", "1", "-fps_mode", "passthrough",
                 "-f", "fifo", "-fifo_format", "rawvideo", "-queue_size", "2",
                 "-drop_pkts_on_overflow", "1", "pipe:1"]
+    if meter:
+        command += ["-map", "[meter]", "-c:a", "pcm_s16le", "-f", "fifo", "-fifo_format", "s16le",
+                    "-queue_size", "16", "-drop_pkts_on_overflow", "1", METER_PIPE]
     return command
 
 
@@ -299,25 +308,44 @@ def make_window(stop):
     return app, window
 
 
-def record(args, origin, command):
+def record(args, origin, command, ui=None, stop=None):
+    """Run one capture. ``ui`` (optional) receives frame(pixels), audio(samples) and
+    status(dict) calls from this thread; ``stop`` lets a caller request the stop."""
     # The media origin may precede setup/metadata I/O. Only paired samples can
     # distinguish that startup delay from a clock adjustment during capture.
     clock = CaptureClock.start()
     started = clock.monotonic
-    stop = StopRequest()
-    app, window = (None, None) if args.headless else make_window(stop)
-    previous = {number: signal.signal(number, lambda number, frame: stop.request(signal.Signals(number).name))
-                for number in (signal.SIGINT, signal.SIGTERM)}
+    stop = stop or StopRequest()
+    app, window = (None, None) if args.headless or ui else make_window(stop)
+    previous = {}
+    if threading.current_thread() is threading.main_thread():
+        previous = {number: signal.signal(number, lambda number, frame: stop.request(signal.Signals(number).name))
+                    for number in (signal.SIGINT, signal.SIGTERM)}
     report = {"stalls": [], "errors": [], "received_preview_frames": 0}
     process = observer = None
+    meter_read = None
     try:
         with (args.output / "capture.log").open("wb") as log:
-            process = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=log, start_new_session=True)
+            pass_fds = ()
+            if METER_PIPE in command:
+                meter_read, meter_write = os.pipe()
+                command = [f"pipe:{meter_write}" if part == METER_PIPE else part for part in command]
+                pass_fds = (meter_write,)
+            try:
+                process = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=log,
+                                           start_new_session=True, pass_fds=pass_fds)
+            finally:
+                if pass_fds:
+                    os.close(meter_write)
             os.set_blocking(process.stdout.fileno(), False)
+            if meter_read is not None:
+                os.set_blocking(meter_read, False)
             observer = MasterObserver(args.output, started)
             buffer = bytearray()
             last_tag = None
-            next_stall = args.stall_after
+            # Stall checks exercise preview recovery; 0 turns them off for real tapes.
+            next_stall = args.stall_after or math.inf
+            next_status = 0
             stall = None
             eof = False
             next_health = 0
@@ -402,8 +430,21 @@ def record(args, origin, command):
                                 stall = None
                             if window:
                                 window.display(pixels)
+                            if ui:
+                                ui.frame(pixels)
                 if window:
                     window.status.setText(f"{'Finalizing' if stop.reason else 'Recording'} · {elapsed:.0f}s")
+                if meter_read is not None:
+                    try:
+                        samples = os.read(meter_read, 65536)
+                    except BlockingIOError:
+                        samples = b""
+                    if samples and ui:
+                        ui.audio(samples)
+                if ui and elapsed >= next_status:
+                    next_status = elapsed + 0.5
+                    ui.status({"elapsed": elapsed, "stopping": stop.reason,
+                               "on_disk": {track: float(value[0]) for track, value in latest.items()}})
                 if process.poll() is not None and eof:
                     break
                 time.sleep(0.01)
@@ -431,6 +472,8 @@ def record(args, origin, command):
                 time.sleep(0.01)
             process.stdout.close()
             report["ffmpeg_returncode"] = process.returncode
+        if meter_read is not None:
+            os.close(meter_read)
         if observer:
             observer.close()
             if observer.error and observer.error not in report["errors"]:
@@ -494,7 +537,7 @@ def audio_timing(root, origin):
             "device_jitter_range_seconds": max(device) - min(device)}
 
 
-def finish_checks(report, duration):
+def finish_checks(report, duration, stalls_required=True):
     """Require both tracks through the stop request, independently of audit equality."""
     report["requested_duration_seconds"] = duration
     report["duration_completed"] = not duration or report["capture_seconds"] >= duration
@@ -508,7 +551,7 @@ def finish_checks(report, duration):
                 report["errors"].append(f"Captured {track} ended {lag:.3f}s before the stop request; "
                                         f"maximum allowed lag is {END_LAG_SECONDS:.3f}s.")
     report["automatic_checks"] = "pass" if (report["clean_exit"] and report["duration_completed"] and
-                                              report["stalls"] and not report["errors"] and
+                                              (report["stalls"] or not stalls_required) and not report["errors"] and
                                               "interrupted_stall" not in report) else "incomplete" if not report["errors"] else "fail"
 
 
@@ -648,7 +691,7 @@ def parse_args(argv=None):
     parser.add_argument("--field-order", choices=("auto", "tff", "bff"), default="auto", help="Preview parity only; master fields are preserved")
     parser.add_argument("--output", type=Path, help="New session directory; existing directories are never overwritten")
     parser.add_argument("--duration", type=float, default=60, help="Wall-clock seconds; 0 records until Stop/Ctrl+C")
-    parser.add_argument("--stall-after", type=int, default=10, help="Seconds before first three-second preview stall")
+    parser.add_argument("--stall-after", type=int, default=10, help="Seconds before first three-second preview stall; 0 disables stalls")
     parser.add_argument("--stall-every", type=int, default=60, help="Seconds between stall starts")
     parser.add_argument("--headless", action="store_true", help="Run preview transport checks without Qt")
     parser.add_argument("--synthetic", action="store_true", help="Exercise this pipeline with generated PAL and a 120 ms audio offset")
@@ -657,8 +700,8 @@ def parse_args(argv=None):
     if not args.list_devices and not args.output:
         parser.error("--output is required")
     if (not math.isfinite(args.duration) or args.duration < 0 or args.duration > 12 * 3600 or
-            args.stall_after < 2 or args.stall_every < 10 or args.input < 0):
-        parser.error("Use duration 0..43200, stall-after >=2, stall-every >=10 and input >=0")
+            args.stall_after == 1 or args.stall_after < 0 or args.stall_every < 10 or args.input < 0):
+        parser.error("Use duration 0..43200, stall-after 0 or >=2, stall-every >=10 and input >=0")
     return args
 
 
@@ -679,6 +722,18 @@ def main(argv=None):
     report = record(args, origin, command)
     write_json(args.output / "report.json", report)
     print("Capture stopped. Decoding the saved master to verify its input audit and field evidence…", flush=True)
+    validate_session(args, origin, report)
+    print(f"Automatic checks: {report['automatic_checks'].upper()}. Evidence: {args.output / 'report.json'}")
+    if not report["duration_completed"]:
+        print(f"Stopped after {report['capture_seconds']:.3f}s of the requested {args.duration:.3f}s.")
+    print("Physical field order and audio sync still require review of a real source.")
+    for error in report["errors"]:
+        print(error, file=sys.stderr)
+    return 0 if report["automatic_checks"] == "pass" else 1
+
+
+def validate_session(args, origin, report):
+    """Decode and check a finished session; adds results and errors to ``report``."""
     try:
         report["master"] = validate_master(args.output)
         if args.review_clips:
@@ -703,16 +758,10 @@ def main(argv=None):
     if warnings:
         report["capture_warnings"] = warnings[:20]
         report["errors"].append("Capture reported input/timestamp errors; inspect capture.log.")
-    finish_checks(report, args.duration)
+    finish_checks(report, args.duration, stalls_required=bool(args.stall_after))
     report["hardware_verified"] = False
     write_json(args.output / "report.json", report)
-    print(f"Automatic checks: {report['automatic_checks'].upper()}. Evidence: {args.output / 'report.json'}")
-    if not report["duration_completed"]:
-        print(f"Stopped after {report['capture_seconds']:.3f}s of the requested {args.duration:.3f}s.")
-    print("Physical field order and audio sync still require review of a real source.")
-    for error in report["errors"]:
-        print(error, file=sys.stderr)
-    return 0 if report["automatic_checks"] == "pass" else 1
+    return report
 
 
 if __name__ == "__main__":
