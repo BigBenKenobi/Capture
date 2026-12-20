@@ -28,7 +28,7 @@ import preview_check as preview  # noqa: E402
 from convert_tab import ConvertTab  # noqa: E402
 
 from PySide6.QtCore import QObject, QSettings, Qt, QTimer, QUrl, Signal  # noqa: E402
-from PySide6.QtGui import QColor, QDesktopServices, QImage, QPainter, QPixmap  # noqa: E402
+from PySide6.QtGui import QColor, QDesktopServices, QIcon, QImage, QPainter, QPixmap  # noqa: E402
 from PySide6.QtWidgets import (  # noqa: E402
     QApplication, QComboBox, QFileDialog, QFormLayout, QFrame, QGridLayout, QGroupBox, QHBoxLayout,
     QLabel, QLineEdit, QListWidget, QListWidgetItem, QMainWindow, QMessageBox, QPushButton,
@@ -287,7 +287,6 @@ class PreviewView(QLabel):
 
 def dot(colour):
     """A small status dot for list items."""
-    from PySide6.QtGui import QIcon
     pixmap = QPixmap(16, 16)
     pixmap.fill(Qt.GlobalColor.transparent)
     painter = QPainter(pixmap)
@@ -669,6 +668,7 @@ class MainWindow(QMainWindow):
     def __init__(self):
         super().__init__()
         self.setWindowTitle("Capture")
+        self.setWindowIcon(QIcon(str(REPO / "capture.svg")))
         self.settings = QSettings("Capture", "Capture")
         tabs = QTabWidget()
         self.record = RecordTab(self.settings)

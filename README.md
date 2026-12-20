@@ -7,12 +7,12 @@
 </p>
 
 <p align="center">
-  <a href="#try-the-live-preview">Live preview</a> &nbsp;·&nbsp; <a href="#how-the-viewer-shares-the-capture">Viewer</a> &nbsp;·&nbsp; <a href="#regression-checks">Tests</a> &nbsp;·&nbsp; <a href="#usb-live2-capture-pal-composite">USB-Live2</a> &nbsp;·&nbsp; <a href="#what-a-hardware-session-checks">Hardware checks</a>
+  <a href="#the-capture-app">App</a> &nbsp;·&nbsp; <a href="#try-the-live-preview">Live preview</a> &nbsp;·&nbsp; <a href="#how-the-viewer-shares-the-capture">Viewer</a> &nbsp;·&nbsp; <a href="#regression-checks">Tests</a> &nbsp;·&nbsp; <a href="#usb-live2-capture-pal-composite">USB-Live2</a> &nbsp;·&nbsp; <a href="#what-a-hardware-session-checks">Hardware checks</a>
 </p>
 
 Capture is a VHS capture project for Fedora. Record a lossless master once, then make viewing copies from that file. The repository includes a synthetic preview check and a PAL USB-Live2 recorder that saves timing, content and shutdown evidence for hardware verification.
 
-**Hardware verification: PENDING.** No USB-Live2 hardware is currently available. The completed checks use generated input; sustained USB recording, actual field order, physical audio sync and device shutdown still need the PAL composite checklist below.
+**Hardware verification: IN PROGRESS.** On 20 December 2026 a USB-Live2 (newer em28xx revision, USB ID 2040:c220) with a PlayStation 2 as the PAL composite source passed the 60-second and 30-minute captures and the Ctrl+C, SIGTERM, stop-during-stall and early-stop shutdown cases. Field order on a real tape, physical audio sync, and the Stop button and window close still need the checklist below.
 
 ## The Capture app
 
@@ -22,13 +22,18 @@ python3 examples/capture_app.py
 
 A desktop app for recording and compressing tapes, in three tabs:
 
+<p align="center">
+  <img src="docs/assets/app-record.png" width="49%" alt="Record tab: live preview, level meters, tape name, stop timer and disk space">
+  <img src="docs/assets/app-convert.png" width="49%" alt="Convert tab: presets, before/after frame and queue">
+</p>
+
 - **Record** shows the USB-Live2 picture and stereo level meters as soon as it opens. Name the tape, choose when to stop (until Stop, or a tape length such as E-180), and press Record. It records the same lossless FFV1 + PCM master as `hardware_capture.py`, with the preview stall tests switched off, and shows elapsed time, master size, free disk space and how many hours of tape still fit. After Stop it checks the master and shows pass or fail. Each session folder gets a `tape.json` with the tape name.
 - **Convert** compresses a master with FFmpeg, like a small HandBrake: presets (H.265, H.265 on NVIDIA, H.264, AV1), quality, speed, deinterlace (bwdif 50p or 25p, or keep fields with H.264), crop, denoise, audio (AAC, Opus, FLAC) and MP4 or MKV. A before/after frame previews the settings. Jobs run in a queue with progress and time left, and by default a conversion is queued after each good recording. The copy is saved next to the master, which is always kept, with the exact command in `<name>.convert.json`.
 - **Library** lists past tapes with their check result, and plays, opens or converts them.
 
 ## Try the live preview
 
-On Linux, use Python 3 with PySide6 and put both `ffmpeg` and `ffprobe` on `PATH`. The offscreen check and regression tests have been run on Fedora 44 x86_64 with Python 3.14.10, PySide6 6.11.2 (`python3-pyside6-6.11.2-1.fc44`) and FFmpeg/ffprobe 8.1.3 (`ffmpeg-free-8.1.3-3.fc44`). Other builds must provide the capabilities below; the version number alone is not enough.
+On Linux, use Python 3 with PySide6 and put both `ffmpeg` and `ffprobe` on `PATH`. The offscreen check and regression tests have been run on Fedora 44 x86_64 with Python 3.14.10, PySide6 6.11.2 (`python3-pyside6-6.11.2-1.fc44`) and FFmpeg/ffprobe 8.1.3 (`ffmpeg-free-8.1.3-3.fc44`), and on Fedora 45 with Python 3.15.3, PySide6 6.12.1 (`python3-pyside6-6.12.1-1.fc45`) and FFmpeg/ffprobe 9.0.3 (`ffmpeg-free-9.0.3-1.fc45`), where the hardware runs above were made. Other builds must provide the capabilities below; the version number alone is not enough.
 
 Before opening Qt or starting a capture, the script checks for missing capabilities and names them in its error message. A successful startup prints both FFmpeg and ffprobe versions. Required build features are:
 
@@ -95,7 +100,7 @@ v4l2-ctl --list-devices
 v4l2-ctl --device /dev/video0 --list-inputs --list-formats-ext --list-standards
 ```
 
-Choose the USB-Live2 video path and its matching ALSA capture card. Prefer the reported `/dev/v4l/by-id/…` video alias and an ALSA card name over numbers that can change after reconnecting. The Linux kernel lists USB-Live2 as a [cx231xx device, USB ID 2040:c200](https://docs.kernel.org/admin-guide/media/cx231xx-cardlist.html). The script records the device inventory in each session; it requires explicit video and audio selections so it cannot silently choose a microphone.
+Choose the USB-Live2 video path and its matching ALSA capture card. Prefer the reported `/dev/v4l/by-id/…` video alias and an ALSA card name over numbers that can change after reconnecting. The Linux kernel lists USB-Live2 as a [cx231xx device, USB ID 2040:c200](https://docs.kernel.org/admin-guide/media/cx231xx-cardlist.html); newer units are USB ID 2040:c220 ("HCW USB-Live2 Audio") on the em28xx driver, which rejects frame-rate setting (PAL fixes 25 fps) and offers 48 kHz stereo audio only. Both work. On em28xx, composite is input 0 and S-Video input 1. The script records the device inventory in each session; it requires explicit video and audio selections so it cannot silently choose a microphone.
 
 Replace the two placeholder device values below with the discovered values. The output directory must be new:
 
@@ -138,14 +143,14 @@ An automatic **PASS** does not assert physical audio sync or correct field order
 2. Use a known simultaneous picture/sound cue, preferably a flash and click test signal, at the beginning, middle and end. Measure the audible cue against the visual cue in the master or review clips. Record the offset and whether it grows. Packet start/end offsets are timing diagnostics, not measurements of lip sync; start/stop buffering can make endpoint offsets differ.
 3. Verify `clean_exit: true`, no termination/kill escalation, no decode errors and complete input/master audit agreement. Exercise the duration limit, Stop/window close and Ctrl+C, including a Stop during a preview stall. Keep the resulting reports with the tapes' session records.
 
-### PAL composite USB-Live2 test checklist — PENDING
+### PAL composite USB-Live2 test checklist — IN PROGRESS
 
-All items below remain unchecked until equipment is available. Use a playing PAL source with motion and known simultaneous picture/sound cues. Keep a separate, new output directory for each run and record the source, device selections, FFmpeg build, results and any measurement uncertainty in that session's review notes.
+Items are ticked from the 20 December 2026 runs (em28xx USB-Live2, PS2 source, Fedora 45, FFmpeg 9.0.3); the rest stay pending until a playing tape is available. Use a playing PAL source with motion and known simultaneous picture/sound cues. Keep a separate, new output directory for each run and record the source, device selections, FFmpeg build, results and any measurement uncertainty in that session's review notes.
 
-- [ ] **Connect and identify the inputs.** Connect composite video and the matching left/right audio to USB-Live2. Use the discovery commands above to confirm the video path, ALSA capture card, PAL/YUYV support and composite input index; verify index 0 rather than assuming it. Check output storage and device access before recording.
-- [ ] **Complete the 60-second first capture.** Run the `pal-first` command above with `--review-clips`. Confirm a stable picture, moving detail and both audio channels in the saved master or clips. Require `automatic_checks: pass`, `duration_completed: true`, `errors: []` and `clean_exit: true`; the stall at second 10 must recover with a fresh frame.
+- [x] **Connect and identify the inputs.** Connect composite video and the matching left/right audio to USB-Live2. Use the discovery commands above to confirm the video path, ALSA capture card, PAL/YUYV support and composite input index; verify index 0 rather than assuming it. Check output storage and device access before recording.
+- [x] **Complete the 60-second first capture.** Run the `pal-first` command above with `--review-clips`. Confirm a stable picture, moving detail and both audio channels in the saved master or clips. Require `automatic_checks: pass`, `duration_completed: true`, `errors: []` and `clean_exit: true`; the stall at second 10 must recover with a fresh frame.
 - [ ] **Establish field order.** Compare the TFF and BFF 50 fps clips frame by frame using motion. Record which order gives steady forward movement, then confirm it at the start, middle and end of the longer recording. Treat driver metadata and `idet` as supporting evidence. Leave this item pending if motion is insufficient or the result is inconclusive. Set `--field-order tff` or `--field-order bff` for subsequent previews only after this review; the master fields remain intact.
-- [ ] **Complete sustained recording.** Run the 30-minute command below without stopping early. Require at least 1,800 seconds in `capture_seconds`, `duration_completed: true`, all 30 scheduled stalls recovered, and `automatic_checks: pass`. For every stall, both tracks must advance through the pause and a source timestamp newer than `cutoff_ms` must recover within 1.5 seconds. Check zero timestamp discontinuities, matching content audits, stored/decoded timing errors within 1 ms, relative clock-span error within 100 ms, and each track's `end_lag_at_stop_seconds` no greater than 0.5 seconds. Inspect logs for input errors and the saved picture/sound for missing or repeated content.
+- [x] **Complete sustained recording.** Run the 30-minute command below without stopping early. Require at least 1,800 seconds in `capture_seconds`, `duration_completed: true`, all 30 scheduled stalls recovered, and `automatic_checks: pass`. For every stall, both tracks must advance through the pause and a source timestamp newer than `cutoff_ms` must recover within 1.5 seconds. Check zero timestamp discontinuities, matching content audits, stored/decoded timing errors within 1 ms, relative clock-span error within 100 ms or 100 ppm of the recording, whichever is larger (audio follows the device's sample clock, measured about 50 ppm fast), and each track's `end_lag_at_stop_seconds` no greater than 0.5 seconds. Inspect logs for input errors and the saved picture/sound for missing or repeated content.
 - [ ] **Measure physical audio sync.** Set the acceptable picture/sound offset and drift tolerance before testing. Measure a known simultaneous cue near the start, middle and end of the master, recording `audio cue time - video cue time` in milliseconds; positive values mean audio is late. Record the change from start to end and the measurement precision. Use review clips only where they contain suitable cues; otherwise inspect the corresponding master section. Missing or ambiguous cues leave sync pending. The synthetic 120 ms offset and packet endpoint offsets are not hardware lip-sync measurements.
 - [ ] **Exercise clean shutdown.** Perform each case in the table below using separate session directories. Wait for final validation to finish, then require `clean_exit: true`, `stop.terminated: false`, `stop.killed: false`, `errors: []`, a finalized master that decodes completely, and complete input/master audit agreement. Confirm both tracks cover the stop request. An expected **INCOMPLETE** duration/recovery result can still demonstrate clean shutdown.
 - [ ] **Retain and review the evidence.** Keep the master, both framehash audits, packet observations, logs, reports and TFF/BFF review clips. Record field-order and cue measurements separately, with the shutdown case and observed result for each run. Leave untested, failed or inconclusive items pending; an automatic **PASS** alone does not complete hardware verification. Preserve the recorder's `hardware_verified: false` field.
