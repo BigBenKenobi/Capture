@@ -123,6 +123,18 @@ def output_path(source, name, settings):
     return path
 
 
+def detected_field_order(session):
+    """The field order the post-capture idet check measured, if it is clear-cut."""
+    try:
+        counts = json.loads((Path(session) / "report.json").read_text())["master"]["field_order"]["idet_counts"]
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+    top, bottom = counts.get("tff", 0), counts.get("bff", 0)
+    if top + bottom < 25:
+        return None
+    return "bff" if bottom >= 4 * top else "tff" if top >= 4 * bottom else None
+
+
 def probe_duration(source):
     try:
         return float(subprocess.check_output(
@@ -407,8 +419,12 @@ class ConvertTab(QWidget):
         self.source_name = name or self.source.parent.name
         self.duration = probe_duration(self.source)
         minutes = self.duration / 60
+        order = detected_field_order(self.source.parent)
+        if order:
+            self.field.setCurrentIndex(self.field.findData(order))
         self.source_label.setText(f"<b>{self.source_name}</b> · {minutes:.0f} min · "
-                                  f"{self.source.parent.name}/{self.source.name}")
+                                  f"{self.source.parent.name}/{self.source.name}"
+                                  f"{' · fields ' + order.upper() + ' (detected)' if order else ''}")
         self.source_label.setToolTip(str(self.source))
         self.preview_timer.start()
 
@@ -462,7 +478,9 @@ class ConvertTab(QWidget):
             master = Path(path) / "master.mkv"
             tape = Path(path) / "tape.json"
             name = json.loads(tape.read_text()).get("tape") if tape.exists() else Path(path).name
-            self.add(master, name, self.current_settings(), start=True)
+            settings = self.current_settings()
+            settings = replace(settings, field_order=detected_field_order(path) or settings.field_order)
+            self.add(master, name, settings, start=True)
 
     def remove_selected(self):
         row = self.queue.currentRow()

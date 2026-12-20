@@ -1,3 +1,4 @@
+import json
 import sys
 import unittest
 from dataclasses import replace
@@ -49,6 +50,15 @@ class ConvertCommands(unittest.TestCase):
         self.assertEqual(convert.Settings.from_json(settings.to_json()), settings)
         self.assertEqual(convert.Settings.from_json('{"quality": 25, "old": 1}').quality, 25)
         self.assertEqual(convert.Settings.from_json("not json"), convert.Settings())
+
+    def test_field_order_comes_from_a_clear_idet_result_only(self):
+        with TemporaryDirectory() as directory:
+            report = Path(directory) / "report.json"
+            self.assertIsNone(convert.detected_field_order(directory))
+            for counts, expected in (({"tff": 0, "bff": 1476}, "bff"), ({"tff": 804, "bff": 0}, "tff"),
+                                     ({"tff": 400, "bff": 500}, None), ({"tff": 0, "bff": 3}, None)):
+                report.write_text(json.dumps({"master": {"field_order": {"idet_counts": counts}}}))
+                self.assertEqual(convert.detected_field_order(directory), expected)
 
 
 if __name__ == "__main__":
