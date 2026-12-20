@@ -133,9 +133,8 @@ class ShutdownChecks(unittest.TestCase):
                 self.assertEqual(command[index + 1], "-1700000000.125000")
         graph = command[command.index("-filter_complex") + 1]
         self.assertIn("[p]yadif=mode=send_frame:parity=bff", graph)
-        # Only the audio restamp may use STARTPTS, and it must keep the absolute start.
-        self.assertEqual(graph.count("STARTPTS"), 1)
-        self.assertIn("[1:a]asetpts=STARTPTS+N/SR/TB,asplit=2[am][aa]", graph)
+        self.assertNotIn("STARTPTS", graph)
+        self.assertIn(f"[1:a]asetpts={hardware.AUDIO_RESTAMP},asplit=2[am][aa]", graph)
         self.assertNotIn("-framerate", command)
         self.assertNotIn("-channels", command)
         self.assertEqual(command[command.index("-ch_layout") + 1], "stereo")
@@ -146,27 +145,34 @@ class ShutdownChecks(unittest.TestCase):
         self.assertNotIn("setfield", graph)
         self.assertNotIn("async", graph)
 
-    def test_audio_clock_drift_ignores_jitter_and_measures_trend(self):
+    @unittest.skipUnless(shutil.which("ffmpeg"), "FFmpeg is required")
+    def test_audio_restamp_is_monotonic_and_tracks_a_drifting_jittery_clock(self):
         directory = TemporaryDirectory()
         self.addCleanup(directory.cleanup)
+        root = Path(directory.name)
+        # 60 s of 94-sample periods stamped like the USB-Live2: 100 ppm fast plus 6 ms jitter.
+        device = ("sine=r=48000:samples_per_frame=94:d=60,aformat=s16:48000:stereo,"
+                  "asetpts='(N/SR*1.0001+0.006*sin(N*0.0731))/TB'")
+        subprocess.run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-f", "lavfi", "-i", device,
+                        "-filter_complex", f"[0:a]asetpts={hardware.AUDIO_RESTAMP}[a]",
+                        "-map", "[a]", "-c:a", "pcm_s16le", "-stats_enc_pre", str(root / "restamped.txt"),
+                        "-stats_enc_pre_fmt", "{tb} {pts} {sn} {samp}", "-f", "null", "-",
+                        "-map", "0:a", "-c:a", "pcm_s16le", "-stats_enc_pre", str(root / "raw.txt"),
+                        "-stats_enc_pre_fmt", "{tb} {pts} {sn} {samp}", "-f", "null", "-"], check=True, timeout=60)
 
-        def evidence(name, drift_per_second):
-            path = Path(directory.name) / name
-            lines, samples = [], 0
-            for frame in range(30000):
-                time_ = samples / 48000
-                jitter = (-0.008, 0.003, -0.001, 0.002)[frame % 4]
-                stamp = round((1797729343 + time_ + jitter + drift_per_second * time_) * 48000)
-                lines.append(f"{frame} 1/48000 {stamp} {samples} 96")
-                samples += 96
-            path.write_text("\n".join(lines) + "\n")
-            return hardware.audio_clock_drift(path)
+        def stamps(name):
+            return [(int(sample), int(pts) * Fraction(base), int(size)) for base, pts, sample, size in
+                    (line.split() for line in (root / name).read_text().splitlines())]
 
-        steady = evidence("steady.txt", 0)
-        # Medians cancel the jitter to within its spread, far inside the 100 ms budget.
-        self.assertLess(abs(steady["drift_seconds"]), 0.005)
-        self.assertAlmostEqual(steady["jitter_max_seconds"] - steady["jitter_min_seconds"], 0.011, places=4)
-        self.assertAlmostEqual(evidence("drifting.txt", 0.002)["drift_seconds"], 0.002 * 55, delta=0.005)
+        raw = {sample: stamp for sample, stamp, _ in stamps("raw.txt")}
+        restamped = stamps("restamped.txt")
+        self.assertEqual(len(restamped), len(raw))
+        self.assertTrue(all(b[1] > a[1] for a, b in zip(restamped, restamped[1:])))
+        self.assertTrue(any(raw[b[0]] < raw[a[0]] + Fraction(a[2], 48000) for a, b in zip(restamped, restamped[1:])))
+        offsets = [float(stamp - raw[sample]) for sample, stamp, _ in restamped]
+        tail = sorted(offsets[-2500:])
+        self.assertLess(abs(tail[len(tail) // 2]), 0.001)  # Pure sample counting would be 6 ms behind.
+        self.assertLess(max(map(abs, offsets[2500:])), 0.007)  # Only the 6 ms jitter remains.
 
 
 class CompletionChecks(unittest.TestCase):

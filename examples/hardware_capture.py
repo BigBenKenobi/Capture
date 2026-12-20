@@ -27,8 +27,10 @@ TIME_TOLERANCE = Fraction(1, 1000)  # Matroska's millisecond time base.
 STALL_SECONDS = 3
 RECOVERY_SECONDS = 1.5
 END_LAG_SECONDS = 0.5  # Allow final packet boundaries and capture buffering, not a missing tail.
-MAX_AUDIO_DRIFT_SECONDS = 0.1  # Same budget as the A/V clock-span check.
 DRIFT_WINDOW_SECONDS = 5  # Median raw-stamp offset over this much audio at each end.
+MAX_AUDIO_TRACKING_SECONDS = 0.02  # Restamped master audio versus device stamps, either end.
+AUDIO_RESTAMP = ("'st(1,if(eq(N,0),PTS,ld(0)+max((PTS-ld(0))/256,-S/SR/TB/2)));"
+                 "st(0,ld(1)+S/SR/TB);ld(1)'")
 
 
 @dataclass(frozen=True)
@@ -121,11 +123,13 @@ def capture_command(args, origin):
     # fps may round the first absolute PTS down by less than one preview frame.
     tag = f"max(0,floor((t-{origin:.6f})*1000+0.5))"
     # ALSA stamps each period with the wall clock, which jitters by several ms and can
-    # step backwards. PCM is sample-continuous, so keep the first absolute stamp and
-    # derive the rest from the sample count. The raw stamps are logged separately below
-    # so drift of the device's sample clock is still measured (audio_clock_drift).
+    # step backwards. Advance each stamp from the previous frame's end by its sample count,
+    # then pull it 1/256 of the way toward the device stamp: jitter shrinks to ~0.03 ms
+    # and stays monotonic, while the device's sample-clock error (~46 ppm measured) is
+    # still tracked instead of accumulating against the wall-clocked video.
+    # Registers: 0 = previous frame end, 1 = this frame's output stamp.
     filters = ("[0:v]format=yuv422p,setsar=16/15,split=3[m][p][audit];"
-               f"[{audio}]asetpts=STARTPTS+N/SR/TB,asplit=2[am][aa];"
+               f"[{audio}]asetpts={AUDIO_RESTAMP},asplit=2[am][aa];"
                f"[p]{preview.preview_filter(args.field_order, TAG_BITS, tag)}[screen]")
     command += ["-filter_complex", filters]
     # Both recording and input audit receive exactly the same single timestamp shift.
@@ -138,7 +142,8 @@ def capture_command(args, origin):
     # Small, sequential audit file: no second device read and no second recording.
     command += ["-map", "[audit]", "-map", "[aa]", "-c:v", "rawvideo", "-threads:v", "1", *common,
                 "-f", "framehash", "-hash", "sha256", "-flush_packets", "1", str(root / "source.framehash")]
-    # Raw device stamps for the drift check: a per-frame stats line each, no audio is stored.
+    # Raw device stamps for the tracking check: a per-frame stats line each, no audio is
+    # stored. The null muxer warns when these jittery stamps repeat; main() expects that.
     command += ["-map", audio, "-c:a", "pcm_s16le", "-stats_enc_pre", str(root / "audio-clock.txt"),
                 "-stats_enc_pre_fmt", "{n} {tb} {pts} {sn} {samp}", "-f", "null", "-"]
     command += ["-map", "[screen]", "-c:v", "rawvideo", "-threads:v", "1", "-fps_mode", "passthrough",
@@ -444,24 +449,49 @@ def record(args, origin, command):
     return report
 
 
-def audio_clock_drift(path):
-    """Raw ALSA stamp minus sample-count time, start versus end; jitter cancels in the medians."""
-    offsets = []
-    with path.open() as evidence:
+def median(values):
+    values = sorted(values)
+    if not values:
+        raise RuntimeError("No audio timing evidence in a comparison window.")
+    return values[len(values) // 2]
+
+
+def audio_timing(root, origin):
+    """Compare the restamped master audio with the device's own stamps, sample for sample.
+
+    Device-stamp jitter cancels in the window medians. The device clock error is reported
+    for reference; the check is that the master stays on the device timeline at both ends.
+    """
+    raw = {}
+    with (root / "audio-clock.txt").open() as evidence:
         for line in evidence:
             _, base, pts, samples, _ = line.split()
-            base = Fraction(base)
-            offsets.append((int(samples) / 48000, int(pts) * base))
-    if not offsets:
+            raw[int(samples)] = int(pts) * Fraction(base) - Fraction(f"{origin:.6f}")
+    if not raw:
         raise RuntimeError("No raw audio clock evidence was recorded.")
-    first = offsets[0][1]
-    offsets = [(time, float(stamp - first) - time) for time, stamp in offsets]
+    first = min(raw)
+    offsets, position = [], 0
+    for pts, _, _, size, _ in hashes(root / "decoded.framehash", 1):
+        sample = first + position
+        if sample in raw:
+            offsets.append((position / 48000, float(pts - raw[sample])))
+        position += size // 4
+    if not offsets:
+        raise RuntimeError("Master audio packets do not line up with the raw audio clock evidence.")
     end = offsets[-1][0]
-    head = sorted(value for time, value in offsets if time <= DRIFT_WINDOW_SECONDS)
-    tail = sorted(value for time, value in offsets if time >= end - DRIFT_WINDOW_SECONDS)
-    values = [value for _, value in offsets]
-    return {"sample_seconds": end, "drift_seconds": tail[len(tail) // 2] - head[len(head) // 2],
-            "jitter_min_seconds": min(values), "jitter_max_seconds": max(values)}
+    start_offset = median(value for time, value in offsets if time <= DRIFT_WINDOW_SECONDS)
+    end_offset = median(value for time, value in offsets if time >= end - DRIFT_WINDOW_SECONDS)
+    stamps = sorted(raw.items())
+    device = [(float(stamp - stamps[0][1]) - (sample - stamps[0][0]) / 48000) for sample, stamp in stamps]
+    head = median(value for (sample, _), value in zip(stamps, device) if (sample - first) / 48000 <= DRIFT_WINDOW_SECONDS)
+    tail = median(value for (sample, _), value in zip(stamps, device)
+                  if (sample - first) / 48000 >= (stamps[-1][0] - first) / 48000 - DRIFT_WINDOW_SECONDS)
+    seconds = (stamps[-1][0] - first) / 48000
+    return {"sample_seconds": seconds, "matched_packets": len(offsets),
+            "master_minus_device_start_seconds": start_offset, "master_minus_device_end_seconds": end_offset,
+            "device_clock_drift_seconds": tail - head,
+            "device_clock_error_ppm": (tail - head) / seconds * 1e6 if seconds else None,
+            "device_jitter_range_seconds": max(device) - min(device)}
 
 
 def finish_checks(report, duration):
@@ -657,14 +687,19 @@ def main(argv=None):
             report["errors"].append("Captured input has timestamp discontinuities; inspect the master timing report.")
         if abs(report["master"]["relative_clock_span_error_seconds"]) > 0.1:
             report["errors"].append("Audio/video clock span errors differ by more than 100 ms; review drift.")
-        clock = report["audio_clock"] = audio_clock_drift(args.output / "audio-clock.txt")
-        if abs(clock["drift_seconds"]) > MAX_AUDIO_DRIFT_SECONDS:
-            report["errors"].append(f"Audio sample clock drifted {clock['drift_seconds'] * 1000:+.0f} ms from the "
-                                    f"device timestamps; maximum allowed is {MAX_AUDIO_DRIFT_SECONDS * 1000:.0f} ms.")
+        clock = report["audio_clock"] = audio_timing(args.output, origin)
+        worst = max(abs(clock["master_minus_device_start_seconds"]), abs(clock["master_minus_device_end_seconds"]))
+        if worst > MAX_AUDIO_TRACKING_SECONDS:
+            report["errors"].append(f"Master audio is {worst * 1000:.0f} ms off the device timestamps; "
+                                    f"maximum allowed is {MAX_AUDIO_TRACKING_SECONDS * 1000:.0f} ms.")
     except (RuntimeError, OSError, ValueError, subprocess.SubprocessError) as error:
         report["errors"].append(str(error))
-    warnings = [line for line in (args.output / "capture.log").read_text(errors="replace").splitlines()
-                if re.search(r"\bxrun\b|\boverrun\b|\bcorrupt\b|non.?monoton", line, re.I)]
+    lines = (args.output / "capture.log").read_text(errors="replace").splitlines()
+    # Only the raw-stamp evidence output uses the null muxer; its repeats are the jitter
+    # being measured, not a fault in the master or audit.
+    report["raw_audio_stamp_repeats"] = sum(1 for line in lines if line.startswith("[null @"))
+    warnings = [line for line in lines if not line.startswith("[null @") and
+                re.search(r"\bxrun\b|\boverrun\b|\bcorrupt\b|non.?monoton", line, re.I)]
     if warnings:
         report["capture_warnings"] = warnings[:20]
         report["errors"].append("Capture reported input/timestamp errors; inspect capture.log.")
