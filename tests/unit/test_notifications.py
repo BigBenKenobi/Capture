@@ -21,8 +21,9 @@ class Clock:
         return self.now
 
 
-def test_event_names_are_exactly_the_planned_ones():
+def test_event_names_are_the_planned_ones_plus_a_failed_backup():
     assert {event.value for event in Event} == {
+        "backup_failed",
         "recording_completed",
         "recording_interrupted",
         "verification_completed",
@@ -44,6 +45,7 @@ def test_every_event_is_worded_and_delivered(event):
     critical = event in {
         Event.RECORDING_INTERRUPTED,
         Event.VERIFICATION_FAILED,
+        Event.BACKUP_FAILED,
         Event.LOW_DISK_SPACE,
         Event.SIGNAL_LOSS,
     }

@@ -16,6 +16,15 @@ def window(qapp, settings, tmp_path, monkeypatch):
     root.mkdir(parents=True)
     (root / "master.mkv").write_bytes(b"\x00" * 1024)
     (root / "tape.json").write_text(json.dumps({"tape": "Wedding"}))
+    report = {
+        "errors": [],
+        "clean_exit": True,
+        "stop": {"reason": "duration reached"},
+        "capture_seconds": 90,
+        "automatic_checks": "pass",
+        "master": {"video": {}, "audio": {}},
+    }
+    (root / "report.json").write_text(json.dumps(report))  # a recording that finished normally
     win = main_window.MainWindow(settings)
     win.show()
     qapp.processEvents()
@@ -23,6 +32,7 @@ def window(qapp, settings, tmp_path, monkeypatch):
     win.record.shutdown()
     win.convert.shutdown()
     win.edit.shutdown()
+    win.queue.shutdown()
     win.library.shutdown()
     win.deleteLater()
 
@@ -50,3 +60,62 @@ def test_finished_recordings_and_exports_are_announced(window, tmp_path):
         Event.VERIFICATION_FAILED,
     ]
     assert all("Tape-001" in n.title + n.body for n in seen)
+
+
+def test_trouble_during_a_recording_is_announced_once(window, tmp_path):
+    from types import SimpleNamespace
+
+    seen = []
+    window.notifier.add_backend(CallbackBackend(seen.append))
+    window.record.output = tmp_path / "captures" / "Tape-001"
+    window.record.bridge.phase.emit("recording")
+    lost = {"kind": "signal_loss", "severity": "severe", "message": "Picture and sound both look lost."}
+    for events, disk in (([], None), ([lost], None), ([lost], "warning"), ([lost], "warning")):
+        window.record.bridge.health.emit(
+            SimpleNamespace(disk_level=disk, active_signal_events=events, device_connected=True)
+        )
+    assert [n.event for n in seen] == [Event.SIGNAL_LOSS, Event.LOW_DISK_SPACE]
+    assert all("Tape-001" in n.body and n.critical for n in seen)
+
+
+def test_an_interrupted_recording_is_announced_as_interrupted(window, tmp_path):
+    seen = []
+    window.notifier.add_backend(CallbackBackend(seen.append))
+    folder = tmp_path / "captures" / "Tape-001"
+    (folder / "report.json").unlink()  # the recorder never got to write its report
+    window.record.last_report = {"reliability": {"failure_causes": [{"message": "The capture device was unplugged."}]}}
+    window.record.recorded.emit(str(folder), True)
+    assert [n.event for n in seen] == [Event.RECORDING_INTERRUPTED, Event.VERIFICATION_COMPLETED]
+    assert "unplugged" in seen[0].body
+
+
+def test_batch_results_from_the_queue_are_announced(window):
+    seen = []
+    window.notifier.add_backend(CallbackBackend(seen.append))
+    assert window.queue.converter is window.convert
+    window.queue.batch_finished.emit("backup", 3, 0)
+    window.queue.batch_finished.emit("backup", 2, 1)
+    window.queue.batch_finished.emit("conversion", 2, 0)
+    assert [n.event for n in seen] == [Event.BACKUP_COMPLETED, Event.BACKUP_FAILED, Event.CONVERSION_COMPLETED]
+    assert "3 tapes" in seen[0].body and "1 not backed up" in seen[1].body and seen[1].critical
+
+
+def test_new_notification_preferences_take_effect(window):
+    seen = []
+    window.notifier.add_backend(CallbackBackend(seen.append))
+    window.apply_notification_settings({"events": {"backup_completed": False}})
+    window.queue.batch_finished.emit("backup", 1, 0)
+    assert seen == []
+
+
+def test_the_queue_hands_viewing_copies_to_the_real_convert_tab(window, qapp, tmp_path):
+    folder = tmp_path / "captures" / "Tape-001"
+    batch = window.queue.session()
+    item = batch.add("Wedding")
+    batch.mark_started(item, folder)
+    batch.mark_recorded(item, 60.0, False, folder)
+    jobs = window.queue.converter_jobs(window.convert)
+    window.queue.start_copies()
+    added = window.queue.converter_jobs(window.convert)
+    assert len(added) == len(jobs) + 1 and "master.mkv" in str(added[-1].source)
+    assert batch.items[0].conversion == "running"
