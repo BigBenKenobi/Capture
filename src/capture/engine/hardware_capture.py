@@ -16,6 +16,8 @@ import sys
 import threading
 import time
 
+from ..metadata.atomic import write_json_atomic
+from ..recording import lifecycle
 from . import preview_check as preview
 
 
@@ -53,9 +55,8 @@ class CaptureClock:
 
 
 def write_json(path, value):
-    temporary = path.with_suffix(path.suffix + ".tmp")
-    temporary.write_text(json.dumps(value, indent=2, default=str) + "\n")
-    temporary.replace(path)
+    # Temporary file, fsync, then one rename: a crash leaves the old file or the new one.
+    write_json_atomic(path, value)
 
 
 def inventory():
@@ -713,14 +714,20 @@ def main(argv=None):
     args.output.mkdir(parents=True, exist_ok=False)
     origin = time.time()
     command = capture_command(args, origin)
-    write_json(args.output / "session.json", {"arguments": vars(args), "wallclock_origin": origin,
-                                              "command": command, "devices": devices,
-                                              "synthetic": args.synthetic, "hardware_verified": False})
+    write_json(args.output / "session.json", lifecycle.new_session_document({
+        "arguments": vars(args), "wallclock_origin": origin, "command": command, "devices": devices,
+        "synthetic": args.synthetic, "hardware_verified": False}))
     print(f"Recording into {args.output}. Stop/Ctrl+C finalizes the master, then validates it.", flush=True)
-    report = record(args, origin, command)
+    report = lifecycle.stamp_report(record(args, origin, command))
     write_json(args.output / "report.json", report)
+    # Recording state and integrity are stored separately; neither write can fail the capture.
+    warnings = [lifecycle.recording_finished(args.output, report, args.duration),
+                lifecycle.checking_started(args.output)]
     print("Capture stopped. Decoding the saved master to verify its input audit and field evidence…", flush=True)
     validate_session(args, origin, report)
+    warnings.append(lifecycle.checking_finished(args.output, report))
+    for warning in filter(None, warnings):
+        print(warning, file=sys.stderr)
     print(f"Automatic checks: {report['automatic_checks'].upper()}. Evidence: {args.output / 'report.json'}")
     if not report["duration_completed"]:
         print(f"Stopped after {report['capture_seconds']:.3f}s of the requested {args.duration:.3f}s.")
