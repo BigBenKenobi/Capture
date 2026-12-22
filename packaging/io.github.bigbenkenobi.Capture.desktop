@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=Capture
+GenericName=Video Tape Digitiser
+Comment=Digitise, check and preserve analogue video tapes
+Exec=capture
+Icon=io.github.bigbenkenobi.Capture
+Terminal=false
+Categories=AudioVideo;Video;Recorder;
+Keywords=VHS;tape;video;capture;digitise;digitize;archive;preservation;
+StartupNotify=true
+StartupWMClass=io.github.bigbenkenobi.Capture

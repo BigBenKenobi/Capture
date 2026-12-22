@@ -7,6 +7,10 @@
 ``capture check-ffmpeg``    checks that FFmpeg and ffprobe have every required feature.
 ``capture archive checksum|verify|backup|status ...``    archival checksums and verified
                             backups (``capture archive --help``).
+``capture setup-check``     checks that this computer is ready to record
+                            (``capture setup-check --help``).
+``capture settings ...``    shows, exports, imports or resets the settings
+                            (``capture settings --help``).
 ``capture diagnostics [SESSION_FOLDER]``                 prints technical details.
 ``capture diagnostics --export REPORT.zip [SESSION...]`` saves a diagnostic report.
 """
@@ -42,6 +46,14 @@ def main(argv=None):
 
             logs.configure_logging()
             return cli.main(argv[1:])
+        if argv[:1] == ["setup-check"]:
+            from .firstrun import cli as setup_cli
+
+            return setup_cli.main(argv[1:])
+        if argv[:1] == ["settings"]:
+            from .settings import cli as settings_cli
+
+            return settings_cli.main(argv[1:])
         if argv[:1] == ["diagnostics"]:
             from .diagnostics.report import export_diagnostic_report, technical_details
 
