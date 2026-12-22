@@ -6,7 +6,7 @@ import time
 
 import pytest
 from PySide6.QtCore import QObject, Signal
-from PySide6.QtWidgets import QCheckBox, QLineEdit
+from PySide6.QtWidgets import QLineEdit
 
 from capture.ui.queue_tab import QueueTab
 
@@ -57,16 +57,17 @@ class FakeJob:
 
 
 class FakeConvertTab:
-    """The parts of the Convert tab the queue relies on: ``auto``, ``recorded`` and ``jobs``."""
+    """The parts of the Convert tab the queue relies on: ``queue_recording`` and ``jobs``."""
 
     def __init__(self):
-        self.auto = QCheckBox()
         self.jobs = []
         self.refuse = set()
 
-    def recorded(self, path, passed):
-        if passed and self.auto.isChecked() and path not in self.refuse:
-            self.jobs.append(FakeJob(path))
+    def queue_recording(self, path, start=True):
+        if path in self.refuse:
+            return None, "This recording's field order is not known yet."
+        self.jobs.append(FakeJob(path))
+        return self.jobs[-1], ""
 
 
 @pytest.fixture
@@ -174,7 +175,7 @@ def test_viewing_copies_are_queued_on_the_convert_tab_and_followed(stack, qapp):
     convert.refuse.add(str(folders[2]))
     tab.start_copies()
     assert [job.source for job in convert.jobs] == [str(folders[0]), str(folders[1])]
-    assert not convert.auto.isChecked(), "the Convert tab's own setting is left as it was"
+    assert "field order is not known" in tab.list.item(2).text()
     assert [item.conversion for item in tab.batch.items] == ["running", "running", "failed"]
     assert "2 viewing copies queued" in tab.status.text()
 

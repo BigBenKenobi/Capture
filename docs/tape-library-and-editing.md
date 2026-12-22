@@ -138,7 +138,7 @@ while the app runs.
 | Edit and Library screens, window wiring | Automated offscreen, CLOUD: passed |
 | Edit and Library screens on the Fedora desktop (layout, picture stepping speed) | PENDING: LOCAL HARDWARE |
 | Export from a real USB-Live2 capture | PENDING: LOCAL HARDWARE |
-| Batch backup and batch viewing copies from the Queue screen | Automated offscreen, CLOUD: passed (backup with real files; conversion with the Convert screen's queue, not a finished encode) |
+| Batch backup and batch viewing copies from the Queue screen | Automated offscreen, CLOUD: passed (backup with real files; one real viewing copy made by the Convert screen from a short generated master) |
 | Signal-loss, low-disk, unplugged-device and interrupted notifications | Automated, CLOUD: passed with simulated health reports |
 | Desktop notification and sound delivery on the Fedora desktop | PENDING: LOCAL HARDWARE |
 | Signal-loss and unplugged-device notifications from the real USB-Live2 | PENDING: LOCAL HARDWARE |
