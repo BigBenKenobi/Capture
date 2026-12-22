@@ -1,9 +1,8 @@
 """Low-level file helpers shared by the archive modules."""
 
-from datetime import datetime, timezone
 import hashlib
-from importlib import metadata
 import os
+from datetime import UTC, datetime
 from pathlib import Path
 
 CHUNK = 4 * 1024 * 1024
@@ -18,14 +17,13 @@ class FileChanged(OSError):
 
 
 def utc_now():
-    return datetime.now(timezone.utc).isoformat(timespec="seconds")
+    return datetime.now(UTC).isoformat(timespec="seconds")
 
 
 def application_version():
-    try:
-        return metadata.version("capture")
-    except metadata.PackageNotFoundError:
-        return None
+    from capture import __version__
+
+    return __version__
 
 
 def fsync_directory(path):

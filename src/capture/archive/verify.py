@@ -6,7 +6,7 @@ the master faithfully holds what the capture device delivered.
 """
 
 from dataclasses import asdict, dataclass, field
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 from . import history
@@ -83,17 +83,23 @@ def verify_files(root, entries, on_bytes=None, cancelled=None, from_storage=Fals
     result = VerifyResult(str(root.resolve()), utc_now())
     for name in sorted(entries, key=lambda n: (role_of(n) != "master", n)):
         result.files.append(check_file(root, name, entries[name], on_bytes, cancelled, from_storage))
-    result.unlisted_masters = sorted(p.name for p in root.glob(MASTER_PATTERN)
-                                     if p.is_file() and p.name not in entries)
+    result.unlisted_masters = sorted(p.name for p in root.glob(MASTER_PATTERN) if p.is_file() and p.name not in entries)
     result.finished_at = utc_now()
     return result
 
 
 def event_for(result, kind="verify", **extra):
-    return {"kind": kind, "at": result.finished_at, "started_at": result.started_at,
-            "location": result.location, "result": result.result, "summary": result.summary(),
-            "files": [{k: v for k, v in asdict(item).items() if v is not None} for item in result.files],
-            "unlisted_masters": result.unlisted_masters, **extra}
+    return {
+        "kind": kind,
+        "at": result.finished_at,
+        "started_at": result.started_at,
+        "location": result.location,
+        "result": result.result,
+        "summary": result.summary(),
+        "files": [{k: v for k, v in asdict(item).items() if v is not None} for item in result.files],
+        "unlisted_masters": result.unlisted_masters,
+        **extra,
+    }
 
 
 def verify_session(session, record=True, on_bytes=None, cancelled=None, from_storage=False):
@@ -142,12 +148,16 @@ def verification_due(session, max_age, now=None):
     if event is None or event.get("result") != "passed":
         return True
     checked = datetime.fromisoformat(event["at"])
-    return (now or datetime.now(timezone.utc)) - checked > (
-        max_age if isinstance(max_age, timedelta) else timedelta(days=max_age))
+    return (now or datetime.now(UTC)) - checked > (
+        max_age if isinstance(max_age, timedelta) else timedelta(days=max_age)
+    )
 
 
 def find_sessions(library):
     """Session folders directly under ``library`` that hold a master or a manifest."""
     library = Path(library)
-    return sorted(path for path in library.iterdir() if path.is_dir() and (
-        (path / MANIFEST_NAME).is_file() or any(path.glob(MASTER_PATTERN))))
+    return sorted(
+        path
+        for path in library.iterdir()
+        if path.is_dir() and ((path / MANIFEST_NAME).is_file() or any(path.glob(MASTER_PATTERN)))
+    )

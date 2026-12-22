@@ -11,8 +11,8 @@ was found, 2 the operation could not be carried out.
 """
 
 import argparse
-from pathlib import Path
 import sys
+from pathlib import Path
 
 from . import history
 from .backup import BackupError, SourceIntegrityError, archive_state, backup_session, verify_backup
@@ -23,8 +23,9 @@ OK, INTEGRITY, OPERATIONAL = 0, 1, 2
 
 
 def _parser():
-    parser = argparse.ArgumentParser(prog="python -m capture.archive", description=__doc__,
-                                     formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser = argparse.ArgumentParser(
+        prog="python -m capture.archive", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
     commands = parser.add_subparsers(dest="command", required=True)
 
     def command(name, text):
@@ -35,16 +36,28 @@ def _parser():
 
     command("checksum", "Create SHA-256 checksums for completed masters (existing entries never change)")
     verify = command("verify", "Check masters against their recorded checksums")
-    verify.add_argument("--backup", type=Path, metavar="DIR",
-                        help="Check the backup copies in DIR against each session's checksums instead")
-    verify.add_argument("--older-than", type=float, metavar="DAYS",
-                        help="Only check sessions with no passing check in the last DAYS days")
+    verify.add_argument(
+        "--backup",
+        type=Path,
+        metavar="DIR",
+        help="Check the backup copies in DIR against each session's checksums instead",
+    )
+    verify.add_argument(
+        "--older-than",
+        type=float,
+        metavar="DAYS",
+        help="Only check sessions with no passing check in the last DAYS days",
+    )
     backup = command("backup", "Copy sessions to backup storage and verify the copies")
     backup.add_argument("--to", type=Path, required=True, metavar="DIR", help="Backup folder (must exist)")
-    backup.add_argument("--repair", action="store_true",
-                        help="Replace damaged backup files; the damaged copies are kept alongside")
-    backup.add_argument("--include-derivatives", action="store_true",
-                        help="Also copy derivatives/ and previews/, which can be regenerated")
+    backup.add_argument(
+        "--repair", action="store_true", help="Replace damaged backup files; the damaged copies are kept alongside"
+    )
+    backup.add_argument(
+        "--include-derivatives",
+        action="store_true",
+        help="Also copy derivatives/ and previews/, which can be regenerated",
+    )
     command("status", "Show checksum, verification and backup state")
     return parser
 
@@ -65,8 +78,7 @@ def _verify(session, args):
     result = verify_backup(session, args.backup) if args.backup else verify_session(session)
     print(f"{result.location}: {result.result.upper()}. {result.summary()}")
     if not result.history_recorded:
-        print(f"{session}: warning: this result could not be saved to the verification history",
-              file=sys.stderr)
+        print(f"{session}: warning: this result could not be saved to the verification history", file=sys.stderr)
     return OK if result.passed else INTEGRITY
 
 
@@ -74,11 +86,12 @@ def _backup(session, args):
     created = generate_manifest(session).added
     if created:
         print(f"{session}: no checksums existed for {', '.join(created)}; created them now")
-    result = backup_session(session, args.to, repair=args.repair,
-                            include_reproducible=args.include_derivatives)
-    print(f"{session} -> {result.destination}: {result.result.upper()}. "
-          f"{len(result.copied)} copied ({result.bytes_copied:,} bytes), "
-          f"{len(result.already_present)} already present. {result.verification.summary()}")
+    result = backup_session(session, args.to, repair=args.repair, include_reproducible=args.include_derivatives)
+    print(
+        f"{session} -> {result.destination}: {result.result.upper()}. "
+        f"{len(result.copied)} copied ({result.bytes_copied:,} bytes), "
+        f"{len(result.already_present)} already present. {result.verification.summary()}"
+    )
     for item in result.repaired:
         print(f"  repaired {item['path']}; damaged copy kept as {item['damaged_copy_kept_as']}")
     return OK if result.passed else INTEGRITY

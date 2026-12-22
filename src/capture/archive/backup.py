@@ -12,12 +12,12 @@ Guarantees:
 * Free space is checked before anything is written.
 """
 
-from dataclasses import dataclass, field
-from datetime import datetime, timezone
 import errno
 import os
-from pathlib import Path
 import shutil
+from dataclasses import dataclass, field
+from datetime import UTC, datetime
+from pathlib import Path
 
 from . import history
 from ._io import Cancelled, FileChanged, fsync_directory, hash_file, utc_now
@@ -37,8 +37,7 @@ class BackupError(Exception):
 class InsufficientSpace(BackupError):
     def __init__(self, destination, required, available):
         self.destination, self.required, self.available = Path(destination), required, available
-        super().__init__(f"Not enough space on {destination}: {required:,} bytes needed, "
-                         f"{available:,} available")
+        super().__init__(f"Not enough space on {destination}: {required:,} bytes needed, {available:,} available")
 
 
 class BackupConflict(BackupError):
@@ -50,8 +49,10 @@ class SourceIntegrityError(BackupError):
 
     def __init__(self, problems):
         self.problems = problems
-        super().__init__("Source does not match its checksum manifest: " +
-                         "; ".join(f"{item.path} is {item.status}" for item in problems))
+        super().__init__(
+            "Source does not match its checksum manifest: "
+            + "; ".join(f"{item.path} is {item.status}" for item in problems)
+        )
 
 
 @dataclass
@@ -131,8 +132,9 @@ def plan_backup(session, backup_root, include_reproducible=False, reserve=RESERV
         raise BackupConflict(f"The manifest already in {destination} is damaged: {error}") from None
     different = sorted(name for name, digest in previous.items() if manifest.get(name) != digest)
     if different:
-        raise BackupConflict(f"{destination} already holds a different recording "
-                             f"(checksums differ for {', '.join(different)})")
+        raise BackupConflict(
+            f"{destination} already holds a different recording (checksums differ for {', '.join(different)})"
+        )
     present = _session_files(source, include_reproducible)
     listed = sorted(manifest, key=lambda name: (role_of(name) != "master", name))
     others = [name for name in present if name not in manifest and name not in (MANIFEST_NAME, _HISTORY)]
@@ -145,8 +147,7 @@ def plan_backup(session, backup_root, include_reproducible=False, reserve=RESERV
         target = destination / name
         if not target.is_file() or target.stat().st_size != size:
             to_copy += size
-    return BackupPlan(source, destination, manifest, listed + others, to_copy,
-                      shutil.disk_usage(root).free, reserve)
+    return BackupPlan(source, destination, manifest, listed + others, to_copy, shutil.disk_usage(root).free, reserve)
 
 
 def _copy_verified(source, target, expected, on_bytes, cancelled, name=None):
@@ -161,8 +162,9 @@ def _copy_verified(source, target, expected, on_bytes, cancelled, name=None):
         with partial.open("wb") as handle:
             digest, size = hash_file(source, on_bytes, cancelled, sink=handle.write)
             if expected is not None and digest != expected:
-                raise SourceIntegrityError([FileResult(
-                    name or source.name, role_of(name or source.name), MODIFIED, expected, digest, size)])
+                raise SourceIntegrityError(
+                    [FileResult(name or source.name, role_of(name or source.name), MODIFIED, expected, digest, size)]
+                )
             handle.flush()
             os.fsync(handle.fileno())
         try:
@@ -171,8 +173,10 @@ def _copy_verified(source, target, expected, on_bytes, cancelled, name=None):
             pass  # Some backup filesystems cannot hold the original's times or permissions.
         written, _ = hash_file(partial, cancelled=cancelled, from_storage=True)
         if written != digest:
-            raise BackupError(f"The copy of {source.name} read back from the backup storage does not "
-                              f"match the original; the storage or connection may be faulty")
+            raise BackupError(
+                f"The copy of {source.name} read back from the backup storage does not "
+                f"match the original; the storage or connection may be faulty"
+            )
         os.replace(partial, target)
     except BaseException:
         partial.unlink(missing_ok=True)
@@ -182,7 +186,7 @@ def _copy_verified(source, target, expected, on_bytes, cancelled, name=None):
 
 
 def _set_aside(path):
-    stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
     aside = path.with_name(f"{path.name}.damaged-{stamp}")
     counter = 1
     while aside.exists():
@@ -192,8 +196,17 @@ def _set_aside(path):
     return aside
 
 
-def backup_session(session, backup_root, *, repair=False, include_reproducible=False,
-                   reserve=RESERVE_BYTES, on_bytes=None, cancelled=None, record=True):
+def backup_session(
+    session,
+    backup_root,
+    *,
+    repair=False,
+    include_reproducible=False,
+    reserve=RESERVE_BYTES,
+    on_bytes=None,
+    cancelled=None,
+    record=True,
+):
     """Back up ``session`` into ``backup_root/<session name>`` and verify the copy.
 
     Safe to run again: files already present and intact are checked, not
@@ -209,10 +222,19 @@ def backup_session(session, backup_root, *, repair=False, include_reproducible=F
 
     def fail(error, reason):
         if record:
-            history.try_append(source, {
-                "kind": "backup", "at": utc_now(), "started_at": started, "location": str(source),
-                "destination": str(Path(backup_root) / source.name), "result": "incomplete",
-                "reason": reason, "summary": str(error)})
+            history.try_append(
+                source,
+                {
+                    "kind": "backup",
+                    "at": utc_now(),
+                    "started_at": started,
+                    "location": str(source),
+                    "destination": str(Path(backup_root) / source.name),
+                    "result": "incomplete",
+                    "reason": reason,
+                    "summary": str(error),
+                },
+            )
 
     try:
         plan = plan_backup(source, backup_root, include_reproducible, reserve)
@@ -262,10 +284,19 @@ def backup_session(session, backup_root, *, repair=False, include_reproducible=F
         raise
     except SourceIntegrityError as error:
         if record:
-            history.try_append(source, {
-                "kind": "verify", "at": utc_now(), "started_at": started, "location": str(source),
-                "result": "failed", "summary": str(error), "found_during": "backup",
-                "files": [vars(item) for item in error.problems]})
+            history.try_append(
+                source,
+                {
+                    "kind": "verify",
+                    "at": utc_now(),
+                    "started_at": started,
+                    "location": str(source),
+                    "result": "failed",
+                    "summary": str(error),
+                    "found_during": "backup",
+                    "files": [vars(item) for item in error.problems],
+                },
+            )
         fail(error, "source-integrity")
         raise
     except FileChanged as error:
@@ -282,10 +313,19 @@ def backup_session(session, backup_root, *, repair=False, include_reproducible=F
     checks.finished_at = result.finished_at = utc_now()
     result.verification = checks
     if record:
-        stored = history.try_append(source, event_for(
-            checks, kind="backup", location=str(source), destination=str(destination),
-            copied=result.copied, already_present=result.already_present, repaired=result.repaired,
-            bytes_copied=result.bytes_copied))
+        stored = history.try_append(
+            source,
+            event_for(
+                checks,
+                kind="backup",
+                location=str(source),
+                destination=str(destination),
+                copied=result.copied,
+                already_present=result.already_present,
+                repaired=result.repaired,
+                bytes_copied=result.bytes_copied,
+            ),
+        )
         result.history_recorded = stored is not None
         _share_history(source, destination)
     return result
@@ -343,8 +383,9 @@ def verify_backup(session, backup_root, record=True, on_bytes=None, cancelled=No
         raise BackupError(f"No backup of {source.name} at {destination}; is the drive connected and mounted?")
     result = verify_files(destination, manifest, on_bytes, cancelled, from_storage=True)
     if record:
-        stored = history.try_append(source, event_for(
-            result, kind="backup-verify", location=str(source), destination=str(destination)))
+        stored = history.try_append(
+            source, event_for(result, kind="backup-verify", location=str(source), destination=str(destination))
+        )
         result.history_recorded = stored is not None
         _share_history(source, destination)
     return result
@@ -361,8 +402,7 @@ def archive_state(session):
     Every backup made here is verified as it is written, so the plan's
     ``backed_up`` (copied, not yet verified) state is never reported.
     """
-    relevant = [event for event in history.events(session)
-                if event.get("kind") in ("backup", "backup-verify")]
+    relevant = [event for event in history.events(session) if event.get("kind") in ("backup", "backup-verify")]
     if not relevant:
         return "local_only"
     completed = [event for event in relevant if event.get("result") in ("passed", "failed")]
@@ -371,5 +411,15 @@ def archive_state(session):
     return "verified" if completed[-1]["result"] == "passed" else "verification_failed"
 
 
-__all__ = ["BackupConflict", "BackupError", "BackupPlan", "BackupResult", "InsufficientSpace",
-           "SourceIntegrityError", "archive_state", "backup_session", "plan_backup", "verify_backup"]
+__all__ = [
+    "BackupConflict",
+    "BackupError",
+    "BackupPlan",
+    "BackupResult",
+    "InsufficientSpace",
+    "SourceIntegrityError",
+    "archive_state",
+    "backup_session",
+    "plan_backup",
+    "verify_backup",
+]

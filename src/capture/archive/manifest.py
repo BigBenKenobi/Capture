@@ -10,10 +10,10 @@ An entry is never recalculated. Running generation again only adds files that
 are not listed yet, such as a later recording part.
 """
 
+import re
 from dataclasses import dataclass, field
 from fnmatch import fnmatch
 from pathlib import Path, PurePosixPath
-import re
 
 from . import history
 from ._io import atomic_write_bytes, hash_file, utc_now
@@ -147,8 +147,17 @@ def generate_manifest(session, extra=(), on_bytes=None, cancelled=None, record=T
     if result.added:
         atomic_write_bytes(result.path, format_manifest(result.entries).encode("utf-8"))
         if record:
-            history.try_append(session, {
-                "kind": "generate", "at": utc_now(), "location": str(session.resolve()), "result": "passed",
-                "files": [{"path": name, "role": role_of(name), "sha256": digest, "size": sizes[name]}
-                          for name, digest in result.added.items()]})
+            history.try_append(
+                session,
+                {
+                    "kind": "generate",
+                    "at": utc_now(),
+                    "location": str(session.resolve()),
+                    "result": "passed",
+                    "files": [
+                        {"path": name, "role": role_of(name), "sha256": digest, "size": sizes[name]}
+                        for name, digest in result.added.items()
+                    ],
+                },
+            )
     return result

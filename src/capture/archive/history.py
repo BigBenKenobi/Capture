@@ -7,10 +7,10 @@ the same file without being confused with these. Events from other mechanisms
 are preserved untouched.
 """
 
-from datetime import datetime, timezone
 import json
-from pathlib import Path
 import uuid
+from datetime import UTC, datetime
+from pathlib import Path
 
 from ._io import application_version, atomic_write_bytes
 
@@ -47,9 +47,13 @@ def events(session, kind=None):
         document = load_history(session)
     except ValueError:
         return []
-    return [event for event in document["events"]
-            if isinstance(event, dict) and event.get("mechanism") == MECHANISM
-            and (kind is None or event.get("kind") == kind)]
+    return [
+        event
+        for event in document["events"]
+        if isinstance(event, dict)
+        and event.get("mechanism") == MECHANISM
+        and (kind is None or event.get("kind") == kind)
+    ]
 
 
 def _write(session, document):
@@ -63,22 +67,27 @@ def _load_or_set_aside(session):
         return load_history(session)
     except ValueError as error:
         path = Path(session) / HISTORY_PATH
-        stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+        stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
         aside = path.with_name(f"{path.name}.damaged-{stamp}-{uuid.uuid4().hex[:6]}")
         path.rename(aside)  # Kept for inspection; never deleted.
         document = _empty()
-        document["events"].append({
-            "id": uuid.uuid4().hex, "mechanism": MECHANISM, "kind": "history-reset",
-            "at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
-            "result": "failed", "detail": f"{error}; the damaged file was kept as {aside.name}"})
+        document["events"].append(
+            {
+                "id": uuid.uuid4().hex,
+                "mechanism": MECHANISM,
+                "kind": "history-reset",
+                "at": datetime.now(UTC).isoformat(timespec="seconds"),
+                "result": "failed",
+                "detail": f"{error}; the damaged file was kept as {aside.name}",
+            }
+        )
         return document
 
 
 def append_event(session, event):
     """Add one event and return it as stored."""
     document = _load_or_set_aside(session)
-    stored = {"id": uuid.uuid4().hex, "mechanism": MECHANISM,
-              "application_version": application_version(), **event}
+    stored = {"id": uuid.uuid4().hex, "mechanism": MECHANISM, "application_version": application_version(), **event}
     document["events"].append(stored)
     _write(session, document)
     return stored
@@ -103,8 +112,7 @@ def merge_into(target, source):
         return
     document = _load_or_set_aside(target)
     known = {event.get("id") for event in document["events"] if isinstance(event, dict)}
-    fresh = [event for event in incoming
-             if isinstance(event, dict) and event.get("id") and event["id"] not in known]
+    fresh = [event for event in incoming if isinstance(event, dict) and event.get("id") and event["id"] not in known]
     if fresh or not (Path(target) / HISTORY_PATH).exists():
         document["events"] = sorted(document["events"] + fresh, key=lambda e: str(e.get("at", "")))
         _write(target, document)

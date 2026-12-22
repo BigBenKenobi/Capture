@@ -10,16 +10,16 @@ Nothing here is guessed. A value that cannot be established is stored as
 marked ``"origin": "reconstructed"``, and only hold what those sessions saved.
 """
 
-from datetime import datetime, timezone
-from importlib import metadata
 import json
 import os
-from pathlib import Path
 import platform
 import re
 import shutil
 import subprocess
 import sys
+from datetime import UTC, datetime
+from importlib import metadata
+from pathlib import Path
 
 PROVENANCE_NAME = "provenance.json"
 SCHEMA_VERSION = 1
@@ -32,8 +32,8 @@ def _iso(moment):
     if moment is None:
         return None
     if not isinstance(moment, datetime):
-        moment = datetime.fromtimestamp(float(moment), timezone.utc)
-    return moment.astimezone(timezone.utc).isoformat(timespec="milliseconds")
+        moment = datetime.fromtimestamp(float(moment), UTC)
+    return moment.astimezone(UTC).isoformat(timespec="milliseconds")
 
 
 def _read(path):
@@ -51,18 +51,30 @@ def _version(distribution):
 
 
 def application_info():
-    return {"name": "Capture", "version": _version("capture"),
-            "python": platform.python_version(), "executable": sys.executable,
-            "dependencies": {"PySide6": _version("PySide6")}}
+    from capture import __version__
+
+    return {
+        "name": "Capture",
+        "version": __version__,
+        "python": platform.python_version(),
+        "executable": sys.executable,
+        "dependencies": {"PySide6": _version("PySide6")},
+    }
 
 
 def ffmpeg_info(executable="ffmpeg"):
     """Version, build configuration and library versions of the FFmpeg that will record."""
-    info = {"executable": shutil.which(executable), "version": None, "configuration": None,
-            "libraries": {}, "banner": None}
+    info = {
+        "executable": shutil.which(executable),
+        "version": None,
+        "configuration": None,
+        "libraries": {},
+        "banner": None,
+    }
     try:
-        run = subprocess.run([executable, "-hide_banner", "-version"], capture_output=True,
-                             text=True, timeout=10, check=True)
+        run = subprocess.run(
+            [executable, "-hide_banner", "-version"], capture_output=True, text=True, timeout=10, check=True
+        )
     except (OSError, subprocess.SubprocessError) as error:
         info["error"] = str(error)
         return info
@@ -83,19 +95,35 @@ def os_info():
         release = platform.freedesktop_os_release()
     except OSError:
         release = {}
-    return {"system": platform.system(), "kernel": platform.release(), "kernel_build": platform.version(),
-            "machine": platform.machine(), "distribution": release.get("NAME"),
-            "distribution_version": release.get("VERSION_ID"), "description": release.get("PRETTY_NAME")}
+    return {
+        "system": platform.system(),
+        "kernel": platform.release(),
+        "kernel_build": platform.version(),
+        "machine": platform.machine(),
+        "distribution": release.get("NAME"),
+        "distribution_version": release.get("VERSION_ID"),
+        "description": release.get("PRETTY_NAME"),
+    }
 
 
 def _usb_identity(device):
     """Walk up sysfs from a device to the USB device that owns it."""
     for node in (device, *device.parents):
         if (node / "idVendor").is_file():
-            return {key: _read(node / name) for key, name in (
-                ("vendor_id", "idVendor"), ("product_id", "idProduct"), ("revision", "bcdDevice"),
-                ("manufacturer", "manufacturer"), ("product", "product"), ("serial", "serial"),
-                ("bus", "busnum"), ("port", "devpath"), ("speed_mbps", "speed"))}
+            return {
+                key: _read(node / name)
+                for key, name in (
+                    ("vendor_id", "idVendor"),
+                    ("product_id", "idProduct"),
+                    ("revision", "bcdDevice"),
+                    ("manufacturer", "manufacturer"),
+                    ("product", "product"),
+                    ("serial", "serial"),
+                    ("bus", "busnum"),
+                    ("port", "devpath"),
+                    ("speed_mbps", "speed"),
+                )
+            }
     return None
 
 
@@ -104,8 +132,11 @@ def _driver(device, sysfs):
         link = node / "driver"
         if link.exists():
             name = link.resolve().name
-            return {"name": name, "module_version": _read(sysfs / "module" / name / "version"),
-                    "kernel": platform.release()}
+            return {
+                "name": name,
+                "module_version": _read(sysfs / "module" / name / "version"),
+                "kernel": platform.release(),
+            }
         if node == sysfs:
             break
     return None
@@ -114,8 +145,15 @@ def _driver(device, sysfs):
 def video_device_info(device, sysfs="/sys", dev="/dev", v4l2_ctl="v4l2-ctl"):
     """Stable identifiers, USB identity and driver of a V4L2 capture device."""
     sysfs, dev = Path(sysfs), Path(dev)
-    info = {"path": str(device), "node": None, "name": None, "stable_paths": [], "usb": None,
-            "driver": None, "v4l2": None}
+    info = {
+        "path": str(device),
+        "node": None,
+        "name": None,
+        "stable_paths": [],
+        "usb": None,
+        "driver": None,
+        "v4l2": None,
+    }
     if not device:
         return info
     node = Path(os.path.realpath(device))
@@ -131,8 +169,9 @@ def video_device_info(device, sysfs="/sys", dev="/dev", v4l2_ctl="v4l2-ctl"):
                 info["stable_paths"].append(str(link))
     if v4l2_ctl and shutil.which(v4l2_ctl):
         try:
-            run = subprocess.run([v4l2_ctl, "--device", str(device), "--all"], capture_output=True,
-                                 text=True, timeout=10, check=False)
+            run = subprocess.run(
+                [v4l2_ctl, "--device", str(device), "--all"], capture_output=True, text=True, timeout=10, check=False
+            )
             info["v4l2"] = parse_v4l2_all(run.stdout + run.stderr)
         except (OSError, subprocess.SubprocessError):
             pass
@@ -141,18 +180,24 @@ def video_device_info(device, sysfs="/sys", dev="/dev", v4l2_ctl="v4l2-ctl"):
 
 def parse_v4l2_all(text):
     """The identifying lines of ``v4l2-ctl --all``."""
-    fields = {"driver": r"Driver name\s*:\s*(.+)", "card": r"Card type\s*:\s*(.+)",
-              "bus": r"Bus info\s*:\s*(.+)", "driver_version": r"Driver version\s*:\s*(.+)",
-              "input": r"Video input\s*:\s*(.+)", "standard": r"Video Standard\s*=\s*(.+)"}
-    return {key: (match.group(1).strip() if (match := re.search(pattern, text or "")) else None)
-            for key, pattern in fields.items()}
+    fields = {
+        "driver": r"Driver name\s*:\s*(.+)",
+        "card": r"Card type\s*:\s*(.+)",
+        "bus": r"Bus info\s*:\s*(.+)",
+        "driver_version": r"Driver version\s*:\s*(.+)",
+        "input": r"Video input\s*:\s*(.+)",
+        "standard": r"Video Standard\s*=\s*(.+)",
+    }
+    return {
+        key: (match.group(1).strip() if (match := re.search(pattern, text or "")) else None)
+        for key, pattern in fields.items()
+    }
 
 
 def audio_device_info(device, proc="/proc"):
     """ALSA card identity for a ``hw:CARD=name,DEV=n`` (or ``hw:n,m``) device."""
     proc = Path(proc)
-    info = {"device": device, "card": None, "card_number": None, "name": None, "usb_id": None,
-            "pcm_device": None}
+    info = {"device": device, "card": None, "card_number": None, "name": None, "usb_id": None, "pcm_device": None}
     match = re.match(r"(?:plug)?hw:(?:CARD=)?([^,]+)(?:,(?:DEV=)?(\d+))?", device or "")
     if not match:
         return info
@@ -166,7 +211,8 @@ def audio_device_info(device, proc="/proc"):
         info["name"] = _read(resolved / "id")
     for line in (_read(proc / "asound" / "cards") or "").splitlines():
         if (found := re.match(r"\s*(\d+)\s+\[(\S+)\s*\]:\s*(.+)", line)) and (
-                found.group(2) == info["card"] or int(found.group(1)) == info["card_number"]):
+            found.group(2) == info["card"] or int(found.group(1)) == info["card_number"]
+        ):
             info["card_number"], info["name"] = int(found.group(1)), found.group(3).strip()
     return info
 
@@ -190,17 +236,29 @@ def settings_from_command(command):
         "resolution": _option(command, "-video_size"),
         "frame_rate": _option(command, "-framerate") or STANDARD_FRAME_RATES.get(standard),
         "pixel_format": {"device": _option(command, "-input_format"), "master": _option(command, "-pix_fmt")},
-        "audio_sample_rate": {"device": int(device_rate) if device_rate else None,
-                              "master": int(rate) if rate else None},
+        "audio_sample_rate": {
+            "device": int(device_rate) if device_rate else None,
+            "master": int(rate) if rate else None,
+        },
         "audio_channels": int(channels) if channels else None,
         "video_codec": _option(command, "-c:v"),
         "audio_codec": _option(command, "-c:a"),
     }
 
 
-def begin_provenance(command, *, video_device=None, audio_device=None, video_input=None,
-                     settings=None, calibration_profile=None, started_at=None, synthetic=False,
-                     ffmpeg="ffmpeg", extra_settings=None):
+def begin_provenance(
+    command,
+    *,
+    video_device=None,
+    audio_device=None,
+    video_input=None,
+    settings=None,
+    calibration_profile=None,
+    started_at=None,
+    synthetic=False,
+    ffmpeg="ffmpeg",
+    extra_settings=None,
+):
     """Build the record at the start of a capture.
 
     ``settings`` overrides or completes what is read from ``command``;
@@ -213,26 +271,36 @@ def begin_provenance(command, *, video_device=None, audio_device=None, video_inp
         signal["video_input"] = video_input
     signal["audio_input"] = audio_device
     return {
-        "schema_version": SCHEMA_VERSION, "kind": "capture-provenance", "origin": "recorded",
-        "application": application_info(), "ffmpeg": ffmpeg_info(ffmpeg), "operating_system": os_info(),
+        "schema_version": SCHEMA_VERSION,
+        "kind": "capture-provenance",
+        "origin": "recorded",
+        "application": application_info(),
+        "ffmpeg": ffmpeg_info(ffmpeg),
+        "operating_system": os_info(),
         "capture_device": {
             "synthetic": bool(synthetic),
             "video": None if synthetic else video_device_info(video_device),
-            "audio": None if synthetic else audio_device_info(audio_device)},
-        "settings": signal, "extra_settings": dict(extra_settings or {}),
+            "audio": None if synthetic else audio_device_info(audio_device),
+        },
+        "settings": signal,
+        "extra_settings": dict(extra_settings or {}),
         "command": [str(part) for part in command],
-        "started_at": _iso(started_at if started_at is not None else datetime.now(timezone.utc)),
-        "ended_at": None, "warnings": [], "verification": None,
+        "started_at": _iso(started_at if started_at is not None else datetime.now(UTC)),
+        "ended_at": None,
+        "warnings": [],
+        "verification": None,
         "calibration_profile": calibration_profile,
     }
 
 
 def finish_provenance(record, *, ended_at=None, warnings=(), verification=None):
     """Return the record completed with the end time, warnings and verification results."""
-    return {**record,
-            "ended_at": _iso(ended_at if ended_at is not None else datetime.now(timezone.utc)),
-            "warnings": [*record.get("warnings", []), *(str(w) for w in warnings)],
-            "verification": verification if verification is not None else record.get("verification")}
+    return {
+        **record,
+        "ended_at": _iso(ended_at if ended_at is not None else datetime.now(UTC)),
+        "warnings": [*record.get("warnings", []), *(str(w) for w in warnings)],
+        "verification": verification if verification is not None else record.get("verification"),
+    }
 
 
 def write_provenance(session, record):
@@ -269,9 +337,13 @@ def verification_summary(report):
     """The capture audit's outcome from a session ``report.json`` mapping."""
     if not report:
         return None
-    return {"automatic_checks": report.get("automatic_checks"), "errors": list(report.get("errors", [])),
-            "clean_exit": report.get("clean_exit"), "duration_completed": report.get("duration_completed"),
-            "hardware_verified": report.get("hardware_verified")}
+    return {
+        "automatic_checks": report.get("automatic_checks"),
+        "errors": list(report.get("errors", [])),
+        "clean_exit": report.get("clean_exit"),
+        "duration_completed": report.get("duration_completed"),
+        "hardware_verified": report.get("hardware_verified"),
+    }
 
 
 def reconstruct_provenance(session):
@@ -299,31 +371,64 @@ def reconstruct_provenance(session):
     settings["audio_input"] = arguments.get("audio")
     video = None
     if not synthetic:
-        listed = next((item for item in devices.get("video", [])
-                       if arguments.get("video") in (item.get("device"), *item.get("stable_paths", []))), {})
-        video = {"path": arguments.get("video"), "node": listed.get("device"), "name": listed.get("name"),
-                 "stable_paths": listed.get("stable_paths", []), "usb": None, "driver": None,
-                 "v4l2": parse_v4l2_all(devices["--all"]) if devices.get("--all") else None}
+        listed = next(
+            (
+                item
+                for item in devices.get("video", [])
+                if arguments.get("video") in (item.get("device"), *item.get("stable_paths", []))
+            ),
+            {},
+        )
+        video = {
+            "path": arguments.get("video"),
+            "node": listed.get("device"),
+            "name": listed.get("name"),
+            "stable_paths": listed.get("stable_paths", []),
+            "usb": None,
+            "driver": None,
+            "v4l2": parse_v4l2_all(devices["--all"]) if devices.get("--all") else None,
+        }
     metadata_file = _load(session / "master-metadata.json") or {}
-    streams = [{key: stream.get(key) for key in (
-        "codec_type", "codec_name", "width", "height", "pix_fmt", "field_order", "r_frame_rate",
-        "sample_rate", "channels", "sample_fmt") if stream.get(key) is not None}
-        for stream in metadata_file.get("streams", [])]
+    streams = [
+        {
+            key: stream.get(key)
+            for key in (
+                "codec_type",
+                "codec_name",
+                "width",
+                "height",
+                "pix_fmt",
+                "field_order",
+                "r_frame_rate",
+                "sample_rate",
+                "channels",
+                "sample_fmt",
+            )
+            if stream.get(key) is not None
+        }
+        for stream in metadata_file.get("streams", [])
+    ]
     return {
-        "schema_version": SCHEMA_VERSION, "kind": "capture-provenance", "origin": "reconstructed",
-        "reconstructed_at": _iso(datetime.now(timezone.utc)),
-        "application": {"name": "Capture", "version": None, "python": None, "executable": None,
-                        "dependencies": {}},
-        "ffmpeg": {"executable": None, "version": None, "configuration": None, "libraries": {},
-                   "banner": None},
+        "schema_version": SCHEMA_VERSION,
+        "kind": "capture-provenance",
+        "origin": "reconstructed",
+        "reconstructed_at": _iso(datetime.now(UTC)),
+        "application": {"name": "Capture", "version": None, "python": None, "executable": None, "dependencies": {}},
+        "ffmpeg": {"executable": None, "version": None, "configuration": None, "libraries": {}, "banner": None},
         "operating_system": None,
         "capture_device": {
-            "synthetic": synthetic, "video": video,
-            "audio": None if synthetic else {"device": arguments.get("audio"),
-                                             "alsa_cards": devices.get("alsa_cards") or None}},
+            "synthetic": synthetic,
+            "video": video,
+            "audio": None
+            if synthetic
+            else {"device": arguments.get("audio"), "alsa_cards": devices.get("alsa_cards") or None},
+        },
         "settings": settings,
-        "extra_settings": {key: value for key, value in arguments.items()
-                           if key in ("field_order", "duration", "stall_after", "stall_every", "meter")},
+        "extra_settings": {
+            key: value
+            for key, value in arguments.items()
+            if key in ("field_order", "duration", "stall_after", "stall_every", "meter")
+        },
         "command": command,
         "started_at": _iso(origin),
         "ended_at": _iso(origin + seconds) if origin is not None and seconds is not None else None,

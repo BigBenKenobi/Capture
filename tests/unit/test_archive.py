@@ -1,24 +1,22 @@
 """Archival checksums, verification history and verified backups. No hardware or FFmpeg needed."""
 
-from contextlib import redirect_stderr, redirect_stdout
-from datetime import datetime, timedelta, timezone
 import errno
 import hashlib
-from io import StringIO
 import json
 import os
-from pathlib import Path
 import shutil
 import subprocess
 import sys
-from tempfile import TemporaryDirectory
 import unittest
+from contextlib import redirect_stderr, redirect_stdout
+from datetime import UTC, datetime, timedelta
+from io import StringIO
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "src"))
-
-from capture import archive  # noqa: E402
-from capture.archive import _io, backup, cli, history, manifest  # noqa: E402
+from capture import archive
+from capture.archive import _io, backup, cli, history, manifest
 
 
 def sha(data):
@@ -52,8 +50,11 @@ class ArchiveCase(unittest.TestCase):
         self.backups.mkdir()
 
     def snapshot(self, folder):
-        return {path.relative_to(folder).as_posix(): path.read_bytes()
-                for path in sorted(folder.rglob("*")) if path.is_file()}
+        return {
+            path.relative_to(folder).as_posix(): path.read_bytes()
+            for path in sorted(folder.rglob("*"))
+            if path.is_file()
+        }
 
 
 class ManifestTests(ArchiveCase):
@@ -63,15 +64,18 @@ class ManifestTests(ArchiveCase):
         self.assertEqual(result.added["master.mkv"], sha(self.master.read_bytes()))
         self.assertEqual(archive.read_manifest(self.session), result.added)
         event = history.events(self.session, "generate")[0]
-        self.assertEqual(event["files"][0], {"path": "master.mkv", "role": "master",
-                                             "sha256": result.added["master.mkv"], "size": 300_000})
+        self.assertEqual(
+            event["files"][0],
+            {"path": "master.mkv", "role": "master", "sha256": result.added["master.mkv"], "size": 300_000},
+        )
 
     @unittest.skipUnless(shutil.which("sha256sum"), "sha256sum not installed")
     def test_manifest_is_checkable_with_sha256sum(self):
         (self.session / "master-part two.mkv").write_bytes(b"second part")
         archive.generate_manifest(self.session)
-        run = subprocess.run(["sha256sum", "--check", "--strict", "manifest.sha256"], cwd=self.session,
-                             capture_output=True, text=True)
+        run = subprocess.run(
+            ["sha256sum", "--check", "--strict", "manifest.sha256"], cwd=self.session, capture_output=True, text=True
+        )
         self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
 
     def test_existing_checksums_are_never_recalculated(self):
@@ -107,8 +111,12 @@ class ManifestTests(ArchiveCase):
     def test_round_trips_awkward_names_and_rejects_unsafe_ones(self):
         entries = {"master.mkv": "a" * 64, "evidence/odd\\name\nhere.txt": "b" * 64}
         self.assertEqual(manifest.parse_manifest(manifest.format_manifest(entries)), entries)
-        for text in (f"{'a' * 64}  ../outside.mkv\n", f"{'a' * 64}  /etc/passwd\n", "not a checksum\n",
-                     f"{'a' * 64}  master.mkv\n{'b' * 64}  master.mkv\n"):
+        for text in (
+            f"{'a' * 64}  ../outside.mkv\n",
+            f"{'a' * 64}  /etc/passwd\n",
+            "not a checksum\n",
+            f"{'a' * 64}  master.mkv\n{'b' * 64}  master.mkv\n",
+        ):
             with self.assertRaises(archive.ManifestError):
                 manifest.parse_manifest(text)
 
@@ -130,8 +138,9 @@ class VerifyTests(ArchiveCase):
         self.assertTrue(result.passed)
         self.assertTrue(result.history_recorded)
         event = archive.last_verification(self.session)
-        self.assertEqual((event["kind"], event["result"], event["mechanism"]),
-                         ("verify", "passed", "archival-checksum"))
+        self.assertEqual(
+            (event["kind"], event["result"], event["mechanism"]), ("verify", "passed", "archival-checksum")
+        )
         self.assertEqual(len(event["files"]), 4)
 
     def test_detects_modified_master(self):
@@ -205,7 +214,7 @@ class VerifyTests(ArchiveCase):
         self.assertTrue(archive.verification_due(self.session, 30))  # Never checked.
         archive.verify_session(self.session)
         self.assertFalse(archive.verification_due(self.session, 30))
-        later = datetime.now(timezone.utc) + timedelta(days=31)
+        later = datetime.now(UTC) + timedelta(days=31)
         self.assertTrue(archive.verification_due(self.session, timedelta(days=30), now=later))
         flip_byte(self.master)
         archive.verify_session(self.session)
@@ -398,7 +407,8 @@ class BackupTests(ArchiveCase):
         self.assertTrue(archive.verify_backup(self.session, self.backups).passed)
         flip_byte(self.copy / "master.mkv")
         (self.copy / "manifest.sha256").write_text(  # A tampered backup manifest must not hide it.
-            manifest.format_manifest({"master.mkv": sha(self.copy.joinpath("master.mkv").read_bytes())}))
+            manifest.format_manifest({"master.mkv": sha(self.copy.joinpath("master.mkv").read_bytes())})
+        )
         result = archive.verify_backup(self.session, self.backups)
         self.assertFalse(result.passed)
         self.assertEqual(archive.archive_state(self.session), "verification_failed")
@@ -482,8 +492,12 @@ class CommandLineTests(ArchiveCase):
 
     def test_module_entry_point(self):
         environment = {**os.environ, "PYTHONPATH": str(Path(__file__).resolve().parents[2] / "src")}
-        run = subprocess.run([sys.executable, "-m", "capture.archive", "checksum", str(self.session)],
-                             capture_output=True, text=True, env=environment)
+        run = subprocess.run(
+            [sys.executable, "-m", "capture.archive", "checksum", str(self.session)],
+            capture_output=True,
+            text=True,
+            env=environment,
+        )
         self.assertEqual(run.returncode, 0, run.stderr)
 
 
