@@ -1,12 +1,10 @@
 import json
-import sys
 import unittest
 from dataclasses import replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "examples"))
-import convert_tab as convert  # noqa: E402
+from capture.ui import convert_tab as convert
 
 
 class ConvertCommands(unittest.TestCase):

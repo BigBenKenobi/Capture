@@ -1,0 +1,86 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "capture-vhs"
+dynamic = ["version"]
+description = "Analogue video digitisation, preservation and tape management for Fedora Linux"
+readme = "README.md"
+requires-python = ">=3.11"
+# FFmpeg, ffprobe, coreutils (stdbuf), v4l-utils and alsa-utils are system packages; see README.
+dependencies = []
+
+[project.optional-dependencies]
+# Fedora ships PySide6 as python3-pyside6; pip users install this extra instead.
+gui = ["PySide6>=6.6"]
+dev = ["pytest>=7", "ruff>=0.4", "mypy>=1.8"]
+
+[project.scripts]
+capture = "capture.app:main"
+
+[tool.setuptools.dynamic]
+version = { attr = "capture.__version__" }
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+"capture.resources" = ["*.svg"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]
+addopts = "-ra --strict-markers"
+markers = [
+    "hardware: needs the Fedora workstation and USB-Live2; reported as pending unless run with --hardware",
+    "vhs: needs a VHS deck and tape; reported as pending unless run with --vhs",
+    "gui: drives the Qt window offscreen (needs PySide6)",
+    "ffmpeg: needs ffmpeg and ffprobe on PATH",
+    "slow: takes more than about ten seconds",
+]
+
+[tool.ruff]
+line-length = 120
+target-version = "py311"
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "B", "UP", "I"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["capture"]
+
+[tool.ruff.lint.per-file-ignores]
+# The proven engine and the first app window predate the lint rules. They are held to
+# pyflakes-level checks only, so that style clean-ups never touch capture behaviour.
+"src/capture/engine/preview_check.py" = ["E", "W", "B", "UP", "I"]
+"src/capture/engine/hardware_capture.py" = ["E", "W", "B", "UP", "I"]
+"src/capture/ui/main_window.py" = ["E", "W", "B", "UP", "I"]
+"src/capture/ui/convert_tab.py" = ["E", "W", "B", "UP", "I"]
+"tests/integration/test_preview_check.py" = ["E", "W", "B", "UP", "I"]
+"tests/integration/test_hardware_capture.py" = ["E", "W", "B", "UP", "I"]
+"tests/unit/test_convert_tab.py" = ["E", "W", "B", "UP", "I"]
+"examples/*.py" = ["E402"]
+
+[tool.ruff.format]
+# Same reason: do not reformat the proven engine. New code is format-checked.
+exclude = [
+    "src/capture/engine/preview_check.py",
+    "src/capture/engine/hardware_capture.py",
+    "src/capture/ui/main_window.py",
+    "src/capture/ui/convert_tab.py",
+    "tests/integration/test_preview_check.py",
+    "tests/integration/test_hardware_capture.py",
+    "tests/unit/test_convert_tab.py",
+]
+
+[tool.mypy]
+# Incremental typing: modules are added to `files` as they gain annotations.
+python_version = "3.11"
+mypy_path = "src"
+files = ["src/capture/app.py", "src/capture/settings", "src/capture/metadata"]
+follow_imports = "silent"
+ignore_missing_imports = true
+warn_unused_ignores = true
+check_untyped_defs = true

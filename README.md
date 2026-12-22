@@ -17,8 +17,11 @@ Capture is a VHS capture project for Fedora. Record a lossless master once, then
 ## The Capture app
 
 ```bash
-python3 examples/capture_app.py
+pip install -e .        # once, from the repository root (add ".[gui]" if PySide6 is not installed by dnf)
+capture                 # or: python3 -m capture
 ```
+
+`capture --version` prints the version, `capture record …` is the command-line recorder, `capture preview-check` runs the synthetic preview check and `capture check-ffmpeg` checks the FFmpeg feature set. The earlier commands (`python3 examples/capture_app.py`, `python3 examples/hardware_capture.py …`, `python3 examples/preview_check.py`) still work and run the same code, which now lives in the `capture` package under `src/`. See [docs/architecture.md](docs/architecture.md) for the layout and [CHANGELOG.md](CHANGELOG.md) for changes.
 
 A desktop app for recording and compressing tapes, in three tabs:
 
@@ -79,11 +82,14 @@ FFmpeg may log `FIFO queue full` when the preview reader pauses. The script repo
 Run the checks without a display:
 
 ```sh
-python3 -B -m unittest discover -s tests -v
-QT_QPA_PLATFORM=offscreen python3 -B examples/preview_check.py
+pip install -e ".[dev]"
+python3 -m pytest
+QT_QPA_PLATFORM=offscreen capture preview-check
 ```
 
-The regression suite checks delayed audio with unchanged PCM, video offsets smaller than a frame, shared timeline shifts, altered decoded content, stale/late preview recovery, real generated sequence tags and missing-capability diagnostics. Generated-input capture regressions also cover audio ending before the stop request, Ctrl+C shortening a fixed-duration run, delayed session setup, and graceful manual shutdown. Unit checks distinguish actual forward/backward clock jumps from setup delay and keep cleanup time out of duration completion. A Linux integration check suspends FFmpeg during the stall, resumes it and confirms that the final master still matches while the progress check rejects the recording pause. FFmpeg-dependent cases are skipped if the tools are absent; the Qt offscreen command is the separate end-to-end check. No CI is configured.
+The regression suite checks delayed audio with unchanged PCM, video offsets smaller than a frame, shared timeline shifts, altered decoded content, stale/late preview recovery, real generated sequence tags and missing-capability diagnostics. Generated-input capture regressions also cover audio ending before the stop request, Ctrl+C shortening a fixed-duration run, delayed session setup, and graceful manual shutdown. Unit checks distinguish actual forward/backward clock jumps from setup delay and keep cleanup time out of duration completion. A Linux integration check suspends FFmpeg during the stall, resumes it and confirms that the final master still matches while the progress check rejects the recording pause. FFmpeg-dependent cases are skipped if the tools are absent; the Qt offscreen command is the separate end-to-end check.
+
+GitHub Actions runs these checks, linting, formatting and type checks in a Fedora 45 container on every push and pull request (`.github/workflows/ci.yml`). Tests that need the USB-Live2 are marked `hardware` and tests that need a tape are marked `vhs`; CI lists them as **PENDING** rather than passed. Run them on the workstation with `python3 -m pytest --hardware`.
 
 ## USB-Live2 capture: PAL composite
 
