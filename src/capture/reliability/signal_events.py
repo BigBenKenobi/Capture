@@ -136,14 +136,23 @@ class _Condition:
     def __init__(self, kind, after, clear_after):
         self.kind, self.after, self.clear_after = kind, after, clear_after
         self.since = self.last_true = self.event = None
+        self.seen = self.held = 0  # samples since ``since``, and how many of them were true
 
     def update(self, now, active):
         """Returns "start", "end" or None. ``self.since`` is when the condition began."""
+        if self.since is not None:
+            self.seen += 1
         if active:
-            self.since = now if self.since is None else self.since
+            if self.since is None:
+                self.since, self.seen, self.held = now, 1, 0
+            self.held += 1
             self.last_true = now
             if self.event is None and now - self.since >= self.after:
-                return "start"
+                # Brief dropouts are tolerated, but an occasional matching sample is not a
+                # disturbance: it must have held for most of the waiting time.
+                if self.held >= 0.8 * self.seen:
+                    return "start"
+                self.since, self.seen, self.held = now, 1, 1
         elif self.since is not None and now - self.last_true >= self.clear_after:
             ended = "end" if self.event is not None else None
             self.since = None

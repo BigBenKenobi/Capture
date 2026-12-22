@@ -24,6 +24,12 @@ A synthetic pass is not hardware verification.
 | 2.11 Failure-injection matrix | `tests/reliability/` | pass, 12 of 12 rows | n/a | pending |
 | 2.12 Hardware verification | n/a | n/a | n/a | pending |
 
+`capture.recording.guard.RecordingGuard` is the single connection point: it takes the three callbacks the
+recorder already provides (preview frame, meter audio, status) and drives the marker, suspend lock, disk
+monitor, signal events, health numbers and device check from them, so the engine does not change. Two
+tests run it against the real recorder with generated input (they need FFmpeg 7.1 or newer, so they run in
+CI). The app window does not create a guard yet.
+
 "Not yet connected" means the module is complete and tested on its own, but the recorder does not call
 it yet. That step waits for the engine refactor so that the proven capture code is changed once, in a
 small reviewable pull request. Not built at all yet: the health dashboard widgets, the device picker and
@@ -101,10 +107,10 @@ cluster flushing does not explain.
   `storage_disconnected`.
 - `new_session_folder()` and `refuse_overwrite()`: an existing folder or file is never reused.
 
-**Observed with FFmpeg 6.1:** when writes to the master fail, FFmpeg logs the error but keeps running,
-because its other outputs still work. The recorder must therefore stop on "the master stopped growing",
-not wait for FFmpeg to exit. The disk-full test exercises exactly that. FFmpeg 9 on the workstation is
-to be checked.
+**Observed:** when writes to the master fail, FFmpeg 6.1 logs the error but keeps running, because its
+other outputs still work, while FFmpeg 9.0.3 (CI) exits with an error. The recorder must therefore handle
+both: stop on "the master stopped growing" and treat an unexpected exit as an interruption. The disk-full
+test accepts either and requires the surviving footage to be recoverable.
 
 ## Signal events
 
@@ -214,7 +220,7 @@ All pending; none can be claimed from the tests above.
 - [ ] Concurrent recording and conversion under controlled load
 - [ ] Suspend inhibition on the Fedora desktop
 - [ ] Resource usage and memory growth assessment
-- [ ] FFmpeg 9 behaviour when the disk fills
+- [ ] Real disk-full run on the workstation (small test partition)
 
 ## Running the tests
 

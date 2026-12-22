@@ -126,6 +126,13 @@ class Monitor(unittest.TestCase):
         self.assertEqual((clipping.kind, clipping.detail["certainty"]), ("audio_clipping", PROVEN))
         self.assertAlmostEqual(clipping.end - clipping.start, 1.0, delta=0.2)
 
+    def test_occasional_repeated_frame_is_not_a_frozen_picture(self):
+        # One duplicated frame every half second for a minute: motion, not a freeze.
+        for index in range(750):
+            self.now += FRAME
+            self.monitor.video_frame(self.now, analyse_frame(noisy(index - (index % 6 == 0)), W, H))
+        self.assertEqual(self.kinds(), [])
+
     def test_no_preview_frames_proves_nothing(self):
         # The viewer may stall or drop frames; only master packets can prove loss.
         self.play(3)
