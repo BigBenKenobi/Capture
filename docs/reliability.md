@@ -20,7 +20,7 @@ A synthetic pass is not hardware verification.
 | 2.5 Crash recovery | `capture.recovery` | pass | yes: found at startup, Recover button, and the command line | pending |
 | 2.6 Suspend inhibition | `capture.reliability.inhibit` | pass (stand-in for `systemd-inhibit`) | yes: held for each recording | pending |
 | 2.7 Background verification queue | `capture.reliability.jobs`, `capture.verification`, `capture.ui.background_checks` | pass | yes: every recording's check is a queued background job | pending |
-| 2.8 Workload management | `capture.reliability.workload` | pass | yes for checks; conversions use their own queue and are not governed yet | pending |
+| 2.8 Workload management | `capture.reliability.workload` | pass | yes: checks and the conversion queue both give way to a recording under strain | pending |
 | 2.11 Failure-injection matrix | `tests/reliability/` | pass, 12 of 12 rows | n/a | pending |
 | 2.12 Hardware verification | n/a | n/a | n/a | pending |
 
@@ -36,10 +36,9 @@ With Python 3.15's larger default buffer the file was only written every 128 KiB
 which made the live numbers lag and would have lost the last seconds of packet evidence in a crash. What
 is written is unchanged.
 
-Still to connect or build: putting the Convert tab's queue under the workload governor and the
-recording-plus-conversion load test (2.8). Replacing a device mid-recording is not attempted: a
-disconnection ends that recording (finalised if possible, otherwise recoverable) and the rest of the tape
-continues as a new part.
+Nothing in sections 2.1 to 2.8 and 2.11 is left to connect. Replacing a device mid-recording is not
+attempted: a disconnection ends that recording (finalised if possible, otherwise recoverable) and the rest
+of the tape continues as a new part. What remains is the hardware list at the end of this page.
 
 A stop forced by low disk space or a vanished drive is stored as an **interrupted** recording, not a
 normal end, even though the master is finalised cleanly and can pass its check.
@@ -232,6 +231,13 @@ checksums); it now runs as its own process, `python -m capture.verification <ses
   start.
 - Closing the window is refused only while a recording is in progress. With only a check running the
   window closes and the check is queued again.
+
+**Conversions.** The Convert tab keeps its own queue (see `docs/` for export). Once a second the window
+asks a second governor the same question and, through `PauseSwitch`, freezes the conversion queue while a
+recording is under strain and releases it when the recording has been steady for 30 seconds or has ended.
+Only work paused this way is resumed: a queue the operator paused, or never started, is left alone.
+`tests/gui/test_recording.py` records the test signal while a lossless conversion of another tape runs and
+requires no missing frames, a passing check, and the conversion finishing afterwards (CI only).
 
 Tests: `tests/gui/test_background_checks.py` (queue, pause under strain, one job beside a recording,
 restart after an interruption, postponing, a failed check never reading as passed) with stand-in check
