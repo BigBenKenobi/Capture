@@ -21,7 +21,7 @@ pip install -e .        # once, from the repository root (add ".[gui]" if PySide
 capture                 # or: python3 -m capture
 ```
 
-`capture --version` prints the version, `capture record …` is the command-line recorder, `capture preview-check` runs the synthetic preview check and `capture check-ffmpeg` checks the FFmpeg feature set. The earlier commands (`python3 examples/capture_app.py`, `python3 examples/hardware_capture.py …`, `python3 examples/preview_check.py`) still work and run the same code, which now lives in the `capture` package under `src/`. See [docs/architecture.md](docs/architecture.md) for the layout and [CHANGELOG.md](CHANGELOG.md) for changes.
+`capture --version` prints the version, `capture record …` is the command-line recorder, `capture preview-check` runs the synthetic preview check and `capture check-ffmpeg` checks the FFmpeg feature set. The earlier commands (`python3 examples/capture_app.py`, `python3 examples/hardware_capture.py …`, `python3 examples/preview_check.py`) still work and run the same code, which now lives in the `capture` package under `src/`. See [docs/architecture.md](docs/architecture.md) for the layout and [CHANGELOG.md](CHANGELOG.md) for changes. [docs/milestone-1-status.md](docs/milestone-1-status.md) lists what the v0.2 foundation delivers and what is still waiting on the USB-Live2 or a tape.
 
 A desktop app for recording and compressing tapes, in three tabs:
 

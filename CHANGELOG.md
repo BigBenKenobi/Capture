@@ -3,7 +3,11 @@
 All notable changes to Capture are recorded here. Versions follow the roadmap in the
 development plan (v0.2 engineering foundation, v0.3 reliable recording, and so on).
 
-## Unreleased (0.2.0)
+## Unreleased
+
+Work for v0.3 and later goes here.
+
+## 0.2.0 (22 December 2026): engineering foundation
 
 ### Added
 - Installable Python package `capture` (`pyproject.toml`, `src/` layout) with the version in
