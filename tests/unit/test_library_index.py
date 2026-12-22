@@ -5,6 +5,15 @@ import pytest
 from capture.library.index import CACHE_NAME, LibraryIndex, build_record, derive_states
 from capture.metadata.tape import TapeMetadata, save_tape
 
+PASSED = {
+    "errors": [],
+    "clean_exit": True,
+    "stop": {"reason": "duration reached"},
+    "capture_seconds": 60,
+    "automatic_checks": "pass",
+    "master": {"video": {}, "audio": {}},
+}
+
 
 def make_session(root, name, *, layout=2, tape=None, session=None, report=None, master=b"master-bytes", duration=None):
     folder = root / name
@@ -34,7 +43,7 @@ def library(tmp_path):
         layout=1,
         duration=3600,
         tape={"tape": "Xmas 1994", "started": "2026-12-20T10:00:00", "checks": "pass"},
-        report={"automatic_checks": "pass", "errors": []},
+        report=PASSED,
     )
     (root / "Tape-001" / "Xmas 1994.mp4").write_bytes(b"x" * 10)
     (root / "Tape-001" / "Xmas 1994.convert.json").write_text("{}")
@@ -45,7 +54,7 @@ def library(tmp_path):
         master=b"m" * 50,
         session={
             "schema_version": 1,
-            "states": {"recording_state": "stopped_early", "integrity_state": "passed", "archive_state": "verified"},
+            "state": {"recording": "stopped_early", "integrity": "passed", "archive": "verified", "history": []},
         },
     )
     save_tape(

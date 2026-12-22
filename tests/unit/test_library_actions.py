@@ -30,7 +30,9 @@ def make(root, name, master=b"master" * 1000, archive=None, **tape):
     (folder / "master.mkv").write_bytes(master)
     save_tape(folder, TapeMetadata(label=name, **tape))
     if archive:
-        (folder / "session.json").write_text(json.dumps({"schema_version": 1, "archive_state": archive}))
+        (folder / "session.json").write_text(
+            json.dumps({"schema_version": 1, "state": {"archive": archive, "recording": "complete"}})
+        )
     return folder
 
 
@@ -122,7 +124,9 @@ def test_remove_needs_exact_name_and_a_backup(library):
 
 def test_recording_in_progress_cannot_be_removed(library):
     folder = library / "Tape-001"
-    (folder / "session.json").write_text(json.dumps({"recording_state": "recording", "archive_state": "verified"}))
+    (folder / "session.json").write_text(
+        json.dumps({"schema_version": 1, "state": {"recording": "recording", "archive": "verified"}})
+    )
     with pytest.raises(LibraryActionError, match="in progress"):
         remove_from_library(folder, "Tape-001", allow_unbacked=True)
 
