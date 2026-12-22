@@ -10,7 +10,6 @@ tests turned off, and adds a live preview while idle, level meters and disk spac
 from argparse import Namespace
 from array import array
 from datetime import datetime
-import json
 import math
 import os
 from pathlib import Path
@@ -32,6 +31,9 @@ from PySide6.QtWidgets import (
 
 from ..engine import hardware_capture as hardware
 from ..engine import preview_check as preview
+from ..metadata.session import load_session
+from ..metadata.states import IntegrityState, RecordingState
+from ..recording import lifecycle
 from ..settings.paths import default_capture_root
 from .convert_tab import ConvertTab
 
@@ -177,14 +179,17 @@ class Recorder:
             args.output.mkdir(parents=True, exist_ok=False)
             origin = time.time()
             command = hardware.capture_command(args, origin)
-            hardware.write_json(args.output / "session.json", {
+            hardware.write_json(args.output / "session.json", lifecycle.new_session_document({
                 "arguments": vars(args), "wallclock_origin": origin, "command": command, "devices": devices,
-                "synthetic": args.synthetic, "hardware_verified": False, "app": "capture_app"})
+                "synthetic": args.synthetic, "hardware_verified": False, "app": "capture_app"}))
             self.bridge.phase.emit("recording")
-            report = hardware.record(args, origin, command, ui=self, stop=self.stop)
+            report = lifecycle.stamp_report(hardware.record(args, origin, command, ui=self, stop=self.stop))
             hardware.write_json(args.output / "report.json", report)
+            lifecycle.recording_finished(args.output, report, args.duration)
+            lifecycle.checking_started(args.output)
             self.bridge.phase.emit("checking")
             hardware.validate_session(args, origin, report)
+            lifecycle.checking_finished(args.output, report)
         except (RuntimeError, OSError, ValueError, subprocess.SubprocessError) as error:
             report.setdefault("errors", []).append(str(error))
             report.setdefault("automatic_checks", "fail")
@@ -539,7 +544,7 @@ class RecordTab(QWidget):
         if phase == "recording":
             self.set_state("recording")
             if self.output.exists():
-                hardware.write_json(self.output / "tape.json", self.tape_info)
+                lifecycle.write_tape(self.output, self.tape_info)
         elif phase == "checking":
             self.set_state("checking")
             self.set_light("#42a5f5", "Checking")
@@ -568,26 +573,38 @@ class RecordTab(QWidget):
     def done(self, report):
         self.recorder = None
         self.refresh_disk()
-        verdict = report.get("automatic_checks", "fail")
-        stopped_early = verdict == "incomplete" and not report.get("errors")
-        if verdict == "pass" or stopped_early:
+        exists = bool(self.output and self.output.exists())
+        # Recording outcome and master integrity are separate answers; show both.
+        state = load_session(self.output).state if exists else None
+        integrity = state.integrity if state else IntegrityState.FAILED
+        if not state or (report.get("errors") and integrity is not IntegrityState.FAILED):
+            integrity = IntegrityState.FAILED  # e.g. the recorder could not start
+        if integrity is IntegrityState.PASSED:
             text = "<b style='color:#66bb6a'>✔ Saved and checked.</b>"
-            if stopped_early:
+            if state.recording is RecordingState.STOPPED_EARLY:
                 text += " Stopped before the timer."
+            elif state.recording is RecordingState.INTERRUPTED:
+                text = ("<b style='color:#ffa726'>⚠ Recording was interrupted.</b> "
+                        "What was saved passed its checks.")
             clock_info = report.get("audio_clock", {})
             if clock_info:
                 text += (f"<br>Audio tracks the device clock to "
                          f"{max(abs(clock_info['master_minus_device_start_seconds']), abs(clock_info['master_minus_device_end_seconds'])) * 1000:.1f} ms.")
-        else:
+        elif integrity is IntegrityState.FAILED:
             text = "<b style='color:#ef5350'>✘ Checks failed.</b><br>" + "<br>".join(
                 report.get("errors", [])[:5])
+        else:
+            text = (f"<b style='color:#ffa726'>⚠ {integrity.label}.</b> "
+                    "The recording is saved but has not been verified.")
         self.result.setText(text)
-        self.open_folder.setVisible(bool(self.output and self.output.exists()))
-        if self.output and self.output.exists():
-            info = dict(self.tape_info, finished=datetime.now().isoformat(timespec="seconds"),
-                        checks="pass" if stopped_early else verdict)
-            hardware.write_json(self.output / "tape.json", info)
-            self.recorded.emit(str(self.output), verdict == "pass" or stopped_early)
+        self.last_report = report
+        self.open_folder.setVisible(exists)
+        if exists:
+            # "checks" keeps its old meaning for older readers: the master's integrity only.
+            checks = {IntegrityState.PASSED: "pass", IntegrityState.FAILED: "fail"}.get(integrity, integrity.value)
+            info = dict(self.tape_info, finished=datetime.now().isoformat(timespec="seconds"), checks=checks)
+            lifecycle.write_tape(self.output, info)
+            self.recorded.emit(str(self.output), integrity is IntegrityState.PASSED)
         self.set_state("idle")
         self.restart_idle()
 
@@ -635,20 +652,21 @@ class LibraryTab(QWidget):
         sessions = sorted((path for path in root.iterdir() if (path / "master.mkv").exists()),
                           key=lambda path: (path / "master.mkv").stat().st_mtime, reverse=True)
         for path in sessions:
-            tape = {}
-            if (path / "tape.json").exists():
-                tape = json.loads((path / "tape.json").read_text())
-            checks = tape.get("checks")
-            if not checks and (path / "report.json").exists():
-                checks = json.loads((path / "report.json").read_text()).get("automatic_checks")
-            verdict, colour = {"pass": ("Checks passed", "#66bb6a"), "fail": ("Checks failed", "#ef5350")}.get(
-                checks, ("Not checked", "#9a9ca3"))
+            # load_session never raises: damaged metadata is listed, not fatal.
+            session = load_session(path, live=self.record.busy() and path == self.record.output)
+            integrity = session.state.integrity
+            colour = {IntegrityState.PASSED: "#66bb6a", IntegrityState.FAILED: "#ef5350"}.get(integrity, "#9a9ca3")
+            if session.state.was_interrupted and integrity is not IntegrityState.FAILED:
+                colour = "#ffa726"
+            verdict = session.state.summary()
+            if session.problems:
+                verdict += "  ·  ⚠ " + "; ".join(session.problems)
             size = human_bytes((path / "master.mkv").stat().st_size)
             when = datetime.fromtimestamp((path / "master.mkv").stat().st_mtime).strftime("%d %b %Y, %H:%M")
             copies = sorted(p.suffix[1:].upper() for p in path.iterdir() if p.suffix in (".mp4", ".mkv")
                             and p.name != "master.mkv")
             extra = f"  ·  copies: {', '.join(copies)}" if copies else ""
-            item = QListWidgetItem(dot(colour), f"{tape.get('tape', path.name)}\n{when}  ·  {size}  ·  {verdict}{extra}")
+            item = QListWidgetItem(dot(colour), f"{session.name}\n{when}  ·  {size}  ·  {verdict}{extra}")
             item.setData(Qt.ItemDataRole.UserRole, str(path))
             self.list.addItem(item)
 

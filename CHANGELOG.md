@@ -16,6 +16,19 @@ development plan (v0.2 engineering foundation, v0.3 reliable recording, and so o
 - `hardware` and `vhs` test markers. Those tests are reported as PENDING unless run with
   `--hardware` / `--vhs`.
 - `docs/architecture.md`.
+- Versioned metadata: `schema_version` in `session.json`, `tape.json`, `report.json` and
+  conversion recipes, with in-memory migrations that never rewrite a file just to open it.
+- Atomic, fsynced metadata writes (`capture.metadata.atomic`).
+- Recording state model: recording, integrity, signal quality, physical sync and archive
+  states are stored separately in `session.json` with a history of changes.
+- The Library shows the recording state and the integrity result side by side, and lists
+  sessions with damaged or missing metadata with a warning instead of failing.
+
+### Fixed
+- An early stop is no longer recorded as a plain "pass". It is "stopped early" with its own
+  integrity result. Sessions recorded before this change are reinterpreted when loaded;
+  their files are unchanged.
+- A damaged `tape.json` or `report.json` could stop the Library or Convert tab from loading.
 
 ### Changed
 - The scripts in `examples/` moved into the package unchanged in behaviour:
