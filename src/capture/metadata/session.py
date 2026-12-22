@@ -136,6 +136,10 @@ def signal_state_from_report(report: dict[str, Any]) -> SignalQualityState:
     discontinuities = any(
         isinstance(master.get(track), dict) and master[track].get("discontinuities") for track in ("video", "audio")
     )
+    loss = report.get("signal_loss")
+    if isinstance(loss, dict) and loss.get("explained"):
+        # The check found the recording complete, but the input signal dropped out while recording.
+        return SignalQualityState.SEVERE
     if report.get("capture_warnings") or discontinuities:
         return SignalQualityState.WARNINGS
     return SignalQualityState.UNKNOWN

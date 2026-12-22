@@ -292,3 +292,96 @@ class Health(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+# ---- sound with a constant offset, as the USB-Live2 delivers it (about +4100 counts, -18 dBFS)
+
+from capture.reliability.signal_events import DEFAULT_CONFIG, LevelTracker  # noqa: E402
+
+OFFSET_LEFT, OFFSET_RIGHT = 4100, 3850
+
+
+def offset_block(amplitude, seconds=0.1, rate=8000, seed=0, tone=False):
+    """Meter audio riding on the device's offset: a 440 Hz tone, or noise, of the given amplitude."""
+    import math
+
+    generator = random.Random(seed)
+    values = []
+    for index in range(int(seconds * rate)):
+        if tone:
+            sample = amplitude * math.sin(2 * math.pi * 440 * index / rate)
+        else:
+            sample = generator.uniform(-amplitude, amplitude)
+        values += [int(OFFSET_LEFT + sample), int(OFFSET_RIGHT + sample)]
+    return struct.pack(f"<{len(values)}h", *values)
+
+
+class OffsetSound(unittest.TestCase):
+    def feed(self, monitor, tracker, health, start, seconds, amplitude, tone=False):
+        for step in range(int(seconds * 10)):
+            level = tracker.feed(offset_block(amplitude, seed=step, tone=tone))
+            monitor.audio_levels(start + step / 10, level.left_peak, level.right_peak, level=level.loudest_rms)
+            health.levels(
+                level.left_ac_peak,
+                level.right_ac_peak,
+                raw_peak=max(level.left_peak, level.right_peak),
+                level=level.loudest_rms,
+            )
+        return level
+
+    def test_offset_is_measured_and_removed_from_the_level(self):
+        tracker = LevelTracker()
+        for seed in range(15):
+            level = tracker.feed(offset_block(330, seed=seed, tone=True))  # about -40 dBFS, a connected player
+        self.assertAlmostEqual(level.left_offset, OFFSET_LEFT, delta=15)
+        self.assertAlmostEqual(level.right_offset, OFFSET_RIGHT, delta=15)
+        self.assertGreater(level.left_peak, 4100)  # the raw peak is dominated by the offset
+        self.assertAlmostEqual(level.left_ac_peak, 330, delta=25)
+        self.assertAlmostEqual(level.left_rms, 330 / 2**0.5, delta=15)
+        self.assertIsNone(tracker.feed(b""))
+        self.assertIsNone(tracker.feed(b"\x01\x02"))  # less than one stereo sample
+
+    def test_unplugged_leads_are_silence_even_though_the_raw_peak_stays_high(self):
+        monitor, tracker, health = SignalMonitor(), LevelTracker(), HealthTracker()
+        self.feed(monitor, tracker, health, 0, 5, 330, tone=True)
+        self.assertEqual(monitor.events, [])
+        last = self.feed(monitor, tracker, health, 5, 13, 20)  # hiss of about -67 dBFS: the leads are out
+        self.assertGreater(max(last.left_peak, last.right_peak), 4000)  # the old raw test could never trip
+        self.assertEqual([event.kind for event in monitor.events], ["audio_silence"])
+        silence = monitor.events[0]
+        self.assertAlmostEqual(silence.start, 5.0, delta=0.3)
+        self.assertLess(silence.detail["level_rms"], DEFAULT_CONFIG.silence_level)
+        snapshot = health.snapshot(18.0)
+        self.assertTrue(snapshot.silent)
+        self.assertFalse(snapshot.clipping)
+        self.assertLess(snapshot.left_peak_dbfs, -55)  # the meter shows the hiss, not the offset
+        self.feed(monitor, tracker, health, 18, 3, 330, tone=True)  # leads back in
+        self.assertIsNotNone(silence.end)
+        self.assertFalse(health.snapshot(21.0).silent)
+
+    def test_quiet_but_present_sound_is_not_silence(self):
+        monitor, tracker, health = SignalMonitor(), LevelTracker(), HealthTracker()
+        self.feed(monitor, tracker, health, 0, 15, 330, tone=True)
+        self.assertEqual(monitor.events, [])
+        self.assertAlmostEqual(health.snapshot(15.0).left_peak_dbfs, -40, delta=1.5)
+
+    def test_clipping_is_still_judged_on_the_raw_samples(self):
+        monitor, tracker, health = SignalMonitor(), LevelTracker(), HealthTracker()
+        loud = struct.pack("<8h", 32767, 32767, 100, 100, 32767, 32767, -300, -300)
+        level = tracker.feed(loud)
+        monitor.audio_levels(1.0, level.left_peak, level.right_peak, level=level.loudest_rms)
+        health.levels(level.left_ac_peak, level.right_ac_peak, raw_peak=level.left_peak, level=level.loudest_rms)
+        self.assertEqual([event.kind for event in monitor.events], ["audio_clipping"])
+        self.assertTrue(health.snapshot(1.0).clipping)
+
+    def test_low_notes_survive_the_offset_removal(self):
+        import math
+
+        tracker = LevelTracker()
+        for block in range(30):  # a 50 Hz hum of amplitude 1000 on top of the offset
+            values = []
+            for index in range(800):
+                sample = int(OFFSET_LEFT + 1000 * math.sin(2 * math.pi * 50 * (block * 800 + index) / 8000))
+                values += [sample, sample]
+            level = tracker.feed(struct.pack(f"<{len(values)}h", *values))
+        self.assertAlmostEqual(level.left_rms, 1000 / 2**0.5, delta=40)

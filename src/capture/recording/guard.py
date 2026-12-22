@@ -27,7 +27,7 @@ from ..reliability.device import DevicePresence, classify_capture_failure, hardw
 from ..reliability.disk import STOP, DiskMonitor, DiskPolicy
 from ..reliability.health import HealthTracker
 from ..reliability.inhibit import SuspendInhibitor
-from ..reliability.signal_events import SignalConfig, SignalMonitor, analyse_audio, analyse_frame
+from ..reliability.signal_events import LevelTracker, SignalConfig, SignalMonitor, analyse_frame
 
 log = logging.getLogger("capture.reliability")
 
@@ -72,6 +72,7 @@ class RecordingGuard:
         self.disk = disk_monitor or DiskMonitor(self.session, disk_policy or DiskPolicy())
         self.signal = SignalMonitor(signal_config or SignalConfig(), on_change=on_event)
         self.health = HealthTracker()
+        self.levels = LevelTracker()
         self.inhibitor = inhibitor or (SuspendInhibitor(display_awake=display_awake) if inhibit_suspend else None)
         self.presence = device_presence or (DevicePresence(video, audio) if video and audio else None)
         self.identity = hardware_identity(video) if video else None
@@ -171,9 +172,18 @@ class RecordingGuard:
         try:
             if len(samples) < 4:  # An empty block (seen at shutdown) says nothing about the level.
                 return
-            left, right = analyse_audio(samples)
-            self.signal.audio_levels(self._now(), left, right)
-            self.health.levels(left, right)
+            level = self.levels.feed(samples)
+            if level is None:
+                return
+            # Clipping is judged on the raw samples; silence and the shown level on the sound
+            # with the device's constant offset removed (the USB-Live2 adds a large one).
+            self.signal.audio_levels(self._now(), level.left_peak, level.right_peak, level=level.loudest_rms)
+            self.health.levels(
+                level.left_ac_peak,
+                level.right_ac_peak,
+                raw_peak=max(level.left_peak, level.right_peak),
+                level=level.loudest_rms,
+            )
         except Exception as error:  # noqa: BLE001
             self._problem("analysing meter audio", error)
 

@@ -8,7 +8,6 @@ tests turned off, and adds a live preview while idle, level meters and disk spac
 """
 
 from argparse import Namespace
-from array import array
 from datetime import datetime
 import html
 import json
@@ -45,6 +44,7 @@ from ..recording.guard import RecordingGuard
 from ..recovery import RecoveryRefused, recover_session, scan_library
 from ..reliability import device as device_guard
 from ..reliability import disk as disk_guard
+from ..reliability.signal_events import LevelTracker
 from ..reliability.workload import PauseSwitch, WorkloadGovernor
 from ..settings.paths import default_capture_root
 from ..notifications import Event, NotificationSettings, Notifier, RecordingWatch, default_backends
@@ -305,6 +305,7 @@ class LevelMeter(QWidget):
     def __init__(self):
         super().__init__()
         self.levels = [self.FLOOR, self.FLOOR]
+        self.tracker = LevelTracker()
         self.holds = [(self.FLOOR, 0.0), (self.FLOOR, 0.0)]
         self.setMinimumHeight(46)
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
@@ -313,12 +314,14 @@ class LevelMeter(QWidget):
         timer.start()
 
     def feed(self, samples):
-        values = array("h")
-        values.frombytes(samples[:len(samples) // 4 * 4])
+        # The level shown is the sound itself: the device's constant offset is removed first
+        # (the USB-Live2 adds one of about -18 dBFS, which would pin a raw meter there).
+        level = self.tracker.feed(samples)
+        if level is None:
+            return
         now = time.monotonic()
-        for channel in (0, 1):
-            peak = max((abs(value) for value in values[channel::2]), default=0)
-            db = 20 * math.log10(peak / 32768) if peak else self.FLOOR
+        for channel, peak in enumerate((level.left_ac_peak, level.right_ac_peak)):
+            db = 20 * math.log10(min(peak, 32768) / 32768) if peak >= 1 else self.FLOOR
             db = max(self.FLOOR, db)
             self.levels[channel] = max(self.levels[channel], db)
             if db >= self.holds[channel][0] or now - self.holds[channel][1] > 2:
@@ -1112,8 +1115,18 @@ class RecordTab(QWidget):
         integrity = state.integrity if state else IntegrityState.FAILED
         if not state or (report.get("errors") and integrity is not IntegrityState.FAILED and not problem):
             integrity = IntegrityState.FAILED  # e.g. the recorder could not start
+        loss = report.get("signal_loss") if isinstance(report.get("signal_loss"), dict) else {}
+        signal_lost = bool(loss.get("explained")) and integrity is IntegrityState.PASSED
         if integrity is IntegrityState.PASSED:
             text = "<b style='color:#66bb6a'>✔ Saved and checked.</b>"
+            if signal_lost:
+                times = ", ".join(f"{clock(item['start'])} to {clock(item['end'])}" for item in loss["losses"][:6])
+                more = len(loss["losses"]) - 6
+                text = ("<b style='color:#ffa726'>⚠ Saved, but the picture signal was lost.</b> "
+                        f"Everything that arrived is in the master and it passed its checks. Signal lost at: {times}"
+                        f"{f' and {more} more' if more > 0 else ''}. About "
+                        f"{max(1, round(loss.get('video_seconds_missing', 0) * 25))} pictures are missing there; "
+                        "the sound is complete. Check the cables or the tape at those times.")
             if tape_info.get("synthetic"):
                 text += " Test signal, not a tape."
             if state.recording is RecordingState.STOPPED_EARLY:
@@ -1134,7 +1147,7 @@ class RecordTab(QWidget):
             if problem:
                 text += f"<br>{html.escape(problem)}"
         text += self.outcome_notes(report)
-        problem_found = integrity is not IntegrityState.PASSED or (
+        problem_found = integrity is not IntegrityState.PASSED or signal_lost or (
             state and state.recording is RecordingState.INTERRUPTED)
         if live:
             self.result.setText(text)
@@ -1147,6 +1160,8 @@ class RecordTab(QWidget):
         else:
             verdict = {IntegrityState.PASSED: "passed its checks", IntegrityState.FAILED: "failed its checks"}.get(
                 integrity, "could not be checked")
+            if signal_lost:
+                verdict = "is saved, but the picture signal was lost during it"
             self.check_note = f"{tape_info.get('tape') or folder.name} {verdict}. See the Library."
         self.show_checks()
         log.log(logging.WARNING if problem_found else logging.INFO, "Recording finished: %s — %s; errors: %s", folder,
@@ -1154,6 +1169,8 @@ class RecordTab(QWidget):
         if exists:
             # "checks" keeps its old meaning for older readers: the master's integrity only.
             checks = {IntegrityState.PASSED: "pass", IntegrityState.FAILED: "fail"}.get(integrity, integrity.value)
+            if signal_lost:
+                checks = "signal_loss"  # Never a plain pass: the master is intact but the tape's signal dropped out.
             info = dict(tape_info, checks=checks)
             info.setdefault("finished", datetime.now().isoformat(timespec="seconds"))
             lifecycle.write_tape(folder, info)

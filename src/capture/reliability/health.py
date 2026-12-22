@@ -71,6 +71,7 @@ class HealthTracker:
         self._recent_video = deque()  # pts of recent frames, for the measured frame rate
         self._sizes = deque()  # (time, master bytes)
         self._peaks = (None, None)
+        self._raw_peak = self._level = None
         self.new_discontinuities = []  # (stream, pts, gap); drained by the caller for the event list
 
     def packet(self, stream, pts, duration, size, observed_at=None):
@@ -98,14 +99,25 @@ class HealthTracker:
         if observed_at is not None:
             self._last_observed = observed_at
 
-    def levels(self, left_peak, right_peak):
+    def levels(self, left_peak, right_peak, raw_peak=None, level=None):
+        """The newest meter block: the peak of each channel as heard (offset removed when the
+        caller measured it), the loudest raw peak (what clips) and the offset-free RMS level."""
         self._peaks = (left_peak, right_peak)
+        self._raw_peak, self._level = raw_peak, level
 
     def _span(self, stream):
         return self._end[stream] - self._first[stream] if stream in self._first else 0.0
 
     def snapshot(
-        self, now, master_bytes=None, disk=None, signal=None, device_connected=None, clip_peak=32700, silence_peak=48
+        self,
+        now,
+        master_bytes=None,
+        disk=None,
+        signal=None,
+        device_connected=None,
+        clip_peak=32700,
+        silence_peak=48,
+        silence_level=58.0,
     ):
         """``disk`` is a :class:`~capture.reliability.disk.DiskStatus`; ``signal`` a ``SignalMonitor``."""
         rate = None
@@ -128,6 +140,7 @@ class HealthTracker:
         active = signal.active() if signal is not None else []
         left, right = self._peaks
         loudest = max((peak for peak in self._peaks if peak is not None), default=None)
+        clipped = self._raw_peak if self._raw_peak is not None else loudest  # Clipping is about the raw samples.
         return HealthSnapshot(
             elapsed_seconds=now,
             master_bytes=master_bytes,
@@ -148,8 +161,10 @@ class HealthTracker:
             audio_video_offset_change_seconds=offset_change,
             left_peak_dbfs=dbfs(left),
             right_peak_dbfs=dbfs(right),
-            clipping=loudest is not None and loudest >= clip_peak,
-            silent=loudest is not None and loudest < silence_peak,
+            clipping=clipped is not None and clipped >= clip_peak,
+            silent=(self._level < silence_level)
+            if self._level is not None
+            else (loudest is not None and loudest < silence_peak),
             active_signal_events=[
                 {
                     "kind": event.kind,

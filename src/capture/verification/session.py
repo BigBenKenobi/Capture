@@ -22,6 +22,7 @@ from typing import Any
 
 from ..metadata.atomic import read_json_checked
 from ..recording import lifecycle, preservation
+from .signal_loss import explain_signal_loss
 
 log = logging.getLogger("capture.verification")
 
@@ -85,6 +86,10 @@ def verify_session(folder: str | os.PathLike[str]) -> dict[str, Any]:
     if warning:
         log.warning("%s", warning)
     hardware.validate_session(args, float(origin), lifecycle.stamp_report(report))
+    # A lost input signal leaves video gaps that the engine reports as timing errors. When every
+    # gap is accounted for by a noted loss it becomes its own outcome, never a plain pass.
+    if explain_signal_loss(folder, report, hardware.hashes).get("signal_loss"):
+        hardware.write_json(folder / "report.json", report)
     notes = [lifecycle.checking_finished(folder, report)]
     notes += preservation.capture_checked(folder, report, float(origin))
     notes = [note for note in notes if note]

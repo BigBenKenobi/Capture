@@ -143,6 +143,55 @@ cannot slow the recording.
 Thresholds for black level, blue dominance and silence are first estimates from generated pictures. They
 need tuning against the USB-Live2's real no-signal output and real tape noise.
 
+### Sound levels and the device's constant offset
+
+The USB-Live2 delivers its sound riding on a large constant (DC) offset: about +4100 counts on the left
+and +3850 on the right, roughly -18 dBFS (measured on the hardware, 2026-12-22). A raw peak reading
+therefore never drops, even with the audio leads unplugged, so silence was never detected and the meters
+sat near -18 dBFS. `LevelTracker` now follows each channel's offset slowly (about one second) and measures
+the sound with it removed:
+
+- **Silence** is judged on the offset-free RMS level, below about -55 dBFS (`silence_level`). On the
+  hardware the level was about -40 dB with a player connected and -67 dB with the leads out.
+- **Meters and the health numbers** show the offset-free peak.
+- **Clipping** is still judged on the raw samples, because that is what actually clips.
+- **The master is not changed.** It keeps the device's samples exactly as they arrived, offset included.
+  Removing the offset in a viewing copy is a restoration choice, not something capture does.
+
+With silence detected, pulling every lead now also raises the combined "Picture and sound both look lost"
+warning. The -55 dBFS threshold comes from one measurement and should be re-checked with a tape.
+
+### A lost picture signal and the post-capture check
+
+When the picture signal drops out and comes back, the device skips one or two frames each time. The
+master holds exactly what arrived, with small gaps in its video timestamps. The engine's check reports
+them as "timestamp discontinuities" and "clock span errors", which used to fail the recording. Real tapes
+with dropouts do the same.
+
+`capture.verification.signal_loss` runs after the engine's check and turns those two errors into a
+separate outcome **only when all of this holds**:
+
+1. they are the only errors (a content mismatch, a late end, an audio timing error and so on still fail);
+2. the sound has no gaps;
+3. every video gap lies inside, or within 2 seconds of, a picture-loss event noted while recording
+   (blue screen, blank picture, combined signal loss, missing frames, write stall); a merely still picture
+   does not count;
+4. the clock error left is within the engine's own allowance, once the gaps (positive and negative) and
+   the device's drift while it had no signal are taken out. Drift outside a noted loss is not excused.
+
+Then the report keeps the errors under `signal_loss.set_aside_errors`, lists the gaps and the times the
+signal was lost, and `automatic_checks` becomes `signal_loss`, never `pass`. The session shows integrity
+"passed" (the master matches what was captured) with signal quality "severe problems"; the Record tab says
+"Saved, but the picture signal was lost" with the times and how many pictures are missing; `tape.json` says
+`"checks": "signal_loss"`. If any condition fails the report is left exactly as the engine wrote it, with a
+`signal_loss.why_not` note, and the recording fails as before. The engine is not changed.
+
+Not yet confirmed on the hardware: that a re-run of the composite-lead test now ends in this outcome, and
+that the 2 second margin suits real tape dropouts. On the hardware recording the seven gaps were at most
+0.6 s before a blue-screen event began and 0.15 s after one ended, and summed to 144 ms of the 206 ms video
+clock error. Where the other 62 ms built up has not been measured; the likely place is while the device
+had no signal, and the re-run of the check on that recording will show it (`drift_while_lost_seconds`).
+
 ## Health numbers
 
 `HealthTracker.packet()` takes the packet records the master observer already produces;
@@ -288,6 +337,8 @@ All pending; none can be claimed from the tests above.
 - [ ] Suspend inhibition on the Fedora desktop
 - [ ] Resource usage and memory growth assessment
 - [ ] Real disk-full run on the workstation (small test partition)
+- [ ] Audio leads out for 15 s: "The sound is silent" appears, and the meters fall (offset removal)
+- [ ] Composite lead out and back: the check ends as "Saved, but the picture signal was lost" with the right times
 - [ ] Device row: the USB-Live2 is listed with its own sound card (and a webcam, if present, is not picked)
 - [ ] Test button on the USB-Live2: working, unplugged, and while another program holds the device
 - [ ] Continue as a new part after a real USB disconnection
