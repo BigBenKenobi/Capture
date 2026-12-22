@@ -166,11 +166,18 @@ def apply_defaults(window) -> None:
 
 
 def check_pending(window) -> int:
-    """Queue the check for every finished recording that has not been checked yet."""
+    """Queue the check for every recording with a finished master that has not been checked yet.
+
+    That includes recordings that were interrupted (device unplugged, Capture closed or crashed)
+    but whose master file is whole."""
     record = window.record
     from ..recovery import scan_library
 
-    waiting = [finding for finding in scan_library(record.root) if finding.status == "verification_pending"]
+    waiting = [
+        finding
+        for finding in scan_library(record.root)
+        if getattr(finding, "needs_check", finding.status == "verification_pending")
+    ]
     for finding in waiting:
         record.checks.add(finding.path)
     return len(waiting)

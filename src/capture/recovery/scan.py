@@ -26,6 +26,9 @@ class Finding:
     status: str  # active | interrupted | verification_pending | complete | unreadable
     recording_state: str  # recording | complete | stopped_early | interrupted | recovered | unknown
     needs_recovery: bool = False
+    # The master is whole but was never checked: the check never ran or never finished, or the
+    # recorder was killed before it could save its report (FFmpeg finished the file by itself).
+    needs_check: bool = False
     recovered: bool = False
     recovery_attempts: int = 0
     master: dict = field(default_factory=dict)
@@ -130,6 +133,10 @@ def inspect_session(path, now=None):
     elif "automatic_checks" not in report:
         finding.status = "verification_pending"
         problems.append("the recording finished but its check never completed")
+    unreported = report is None and metadata["report.json"] == "missing" and metadata["session.json"] == "ok"
+    finding.needs_check = master["state"] == "finalized" and (
+        unreported or (report is not None and "automatic_checks" not in report)
+    )
     if not interrupted and report.get("duration_completed") is False:
         finding.recording_state = "stopped_early"
     return finding

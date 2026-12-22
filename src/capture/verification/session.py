@@ -21,7 +21,11 @@ from pathlib import Path
 from typing import Any
 
 from ..metadata.atomic import read_json_checked
+from ..metadata.session import update_state
+from ..metadata.states import RecordingState
 from ..recording import lifecycle, preservation
+from ..recovery.marker import marker_status
+from ..recovery.matroska import container_state
 from .signal_loss import explain_signal_loss
 
 log = logging.getLogger("capture.verification")
@@ -47,6 +51,46 @@ def _number(value: Any, default: float = 0.0) -> float:
         return default
 
 
+RECORDER_LOST = "Capture was closed or crashed while it was recording."
+
+
+def report_for_lost_recorder(folder: Path) -> dict[str, Any]:
+    """Stand in for the report of a recorder that was killed before it could save one.
+
+    FFmpeg can outlive the application and finish the master by itself. Such a master is whole
+    and can be checked like any other; what cannot be known is when or why the recording
+    stopped, so the result is always an interrupted recording, never a complete one.
+    """
+    if marker_status(folder)[0] == "live":
+        raise CannotVerify("This recording is still in progress.")
+    state = container_state(folder / "master.mkv")["state"]
+    if state != "finalized":
+        raise CannotVerify(
+            "The recorder's report is missing and the master file was never finished, so there is no "
+            "completed recording to check. If the recording was interrupted, use recovery instead."
+        )
+    try:
+        update_state(
+            folder,
+            reason="the recorder ended without saving its report",
+            live=False,
+            recording=RecordingState.INTERRUPTED,
+        )
+    except (OSError, ValueError) as error:
+        log.warning("Could not mark %s as interrupted: %s", folder, error)
+    return {
+        "stalls": [],
+        "errors": [],
+        "received_preview_frames": 0,
+        "reconstructed": True,  # No part of this report was written by the recorder.
+        "stop": {"reason": "", "recorder_lost": True},
+        "capture_seconds": 0,
+        "stop_source_seconds": None,
+        "clean_exit": False,
+        "reliability": {"failure_causes": [{"kind": "recorder_lost", "message": RECORDER_LOST}]},
+    }
+
+
 def verify_session(folder: str | os.PathLike[str]) -> dict[str, Any]:
     """Check the master in ``folder`` and return the updated report.
 
@@ -58,10 +102,13 @@ def verify_session(folder: str | os.PathLike[str]) -> dict[str, Any]:
     session, problem = read_json_checked(folder / "session.json", {})
     if problem or not isinstance(session, dict):
         raise CannotVerify(f"The session record cannot be read: {problem or 'not a session file'}.")
-    report, problem = read_json_checked(folder / "report.json", {})
+    if not (folder / "report.json").exists():
+        report, problem = report_for_lost_recorder(folder), None
+    else:
+        report, problem = read_json_checked(folder / "report.json", {})
     if problem or not isinstance(report, dict):
         raise CannotVerify(
-            "The recorder's report is missing or damaged, so there is no completed recording to check. "
+            "The recorder's report is damaged, so there is no completed recording to check. "
             "If the recording was interrupted, use recovery instead."
         )
     if not (folder / "master.mkv").is_file():

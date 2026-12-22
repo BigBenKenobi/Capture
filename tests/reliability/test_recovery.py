@@ -86,13 +86,23 @@ class Scan(unittest.TestCase):
             report = json.loads((pending / "report.json").read_text())
             del report["automatic_checks"]
             (pending / "report.json").write_text(json.dumps(report))
+            lost = copy(COMPLETE, root / "d-recorder-lost")  # Capture killed; FFmpeg finished the file itself
+            (lost / "report.json").unlink()
             (root / "not-a-session").mkdir()
             (root / "e-empty-session").mkdir()
             (root / "e-empty-session" / "session.json").write_text("{}")
             (root / "stray-file.txt").write_text("x")
             found = {Path(finding.path).name: finding for finding in scan_library(root)}
             self.assertEqual(
-                sorted(found), ["a-complete", "b-ffmpeg-crash", "c-damaged-metadata", "d-unverified", "e-empty-session"]
+                sorted(found),
+                [
+                    "a-complete",
+                    "b-ffmpeg-crash",
+                    "c-damaged-metadata",
+                    "d-recorder-lost",
+                    "d-unverified",
+                    "e-empty-session",
+                ],
             )
             self.assertEqual((found["a-complete"].status, found["a-complete"].needs_recovery), ("complete", False))
             self.assertEqual(
@@ -105,10 +115,24 @@ class Scan(unittest.TestCase):
                 (found["c-damaged-metadata"].status, found["c-damaged-metadata"].needs_recovery), ("interrupted", False)
             )
             self.assertEqual(found["d-unverified"].status, "verification_pending")
+            # A whole master without a report is interrupted, needs no salvage, and can still be checked.
+            lost = found["d-recorder-lost"]
+            self.assertEqual((lost.status, lost.needs_recovery, lost.needs_check), ("interrupted", False, True))
+            self.assertEqual(
+                {name: finding.needs_check for name, finding in found.items()},
+                {
+                    "a-complete": False,
+                    "b-ffmpeg-crash": False,
+                    "c-damaged-metadata": False,
+                    "d-recorder-lost": True,
+                    "d-unverified": True,
+                    "e-empty-session": False,
+                },
+            )
             self.assertEqual(found["e-empty-session"].status, "interrupted")
             self.assertEqual(
                 [Path(f.path).name for f in interrupted_sessions(root)],
-                ["b-ffmpeg-crash", "c-damaged-metadata", "e-empty-session"],
+                ["b-ffmpeg-crash", "c-damaged-metadata", "d-recorder-lost", "e-empty-session"],
             )
 
     def test_missing_library_is_empty_not_an_error(self):

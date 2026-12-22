@@ -87,6 +87,27 @@ uninterrupted capture: nothing can show what the device delivered after the last
 boot id) when recording starts and removes it after the report is saved. A live marker makes the scan
 report the session as `active` and makes recovery refuse to run.
 
+### A whole master that was never checked
+
+Capture can be closed or killed while FFmpeg lives on and finishes the master by itself. The file is
+then whole, there is nothing to salvage, and no Recover button is shown; but no report was saved, so
+nothing had checked it. The same is true of a recording cut short by an unplugged device when its check
+was postponed. `inspect_session` marks both with `needs_check` (finished master, and either no report
+or a report without a verdict).
+
+These recordings are checked as "Check a recording when it finishes" says: automatically when Capture
+opens, after one question, or later from **Diagnostics > Check recordings not yet checked**. Where the
+report is missing, `capture.verification` builds a stand-in marked `reconstructed`, with no stop time
+and `clean_exit` false. The master gets the full check (decode, comparison with the input audit,
+timing); the end-of-recording lag cannot be checked because the stop time is unknown. The recording
+state is always interrupted, and the result reads "Recording was interrupted. What was saved passed
+its checks." with the reason first. A recording still in progress, or a master that was never
+finished, is refused.
+
+Seen on the hardware (2026-12-22, `kill -9` of Capture while recording from the USB-Live2): FFmpeg
+finished a 33.3 s master that decodes cleanly, the Library showed it as interrupted, and nothing
+checked it. That gap is what this closes. Not yet repeated on the hardware with this change.
+
 ### Segmented recording: evaluated, not adopted
 
 The question was whether splitting the master into segments would improve recovery. Finding: no, for the
@@ -350,6 +371,8 @@ All pending; none can be claimed from the tests above.
 - [ ] Test button on the USB-Live2: working, unplugged, and while another program holds the device
 - [ ] Continue as a new part after a real USB disconnection
 - [ ] "Keep the screen on" option really stops blanking and locking on the Fedora desktop
+
+- [ ] Kill Capture while recording, reopen it: the finished master is checked and shown as interrupted, with the reason
 
 ## Running the tests
 

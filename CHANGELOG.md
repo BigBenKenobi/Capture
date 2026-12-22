@@ -9,6 +9,10 @@ Work for v0.3 and later goes here.
 
 ### Fixed
 
+- A recording whose master was finished but never checked is now checked: Capture closed or
+  crashed while recording (FFmpeg finishes the file by itself), or a recording cut short by an
+  unplugged device with its check postponed. It follows the "check a recording when it finishes"
+  setting, and its result still says the recording was interrupted and why.
 - Record tab: "Monitor only" and "Keep the screen on while recording" were cut short on desktops
   with a wider font. The control panel now sizes itself to its widest row.
 - The hardware check lists now state what closing the window during a recording should do: the

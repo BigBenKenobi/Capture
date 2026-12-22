@@ -273,6 +273,55 @@ def test_next_tape_can_be_recorded_while_the_last_one_is_being_checked(make_wind
 
 
 @needs_engine
+def test_a_recording_whose_recorder_was_lost_is_checked_and_still_called_interrupted(make_window, wait_until):
+    """Capture killed while recording: FFmpeg finishes the master by itself and no report is saved.
+
+    The kill itself is not repeated here; its leftovers are (whole master, no report, state never
+    moved on from "recording"). The master must be checked and the result must say interrupted.
+    """
+    import hashlib
+
+    from capture.metadata.session import STATE_KEY
+    from capture.metadata.states import SessionState
+    from capture.recovery import inspect_session
+
+    window = make_window("synthetic")
+    window.store.set("verification.after_recording", "postpone")
+    record = start_recording(window, wait_until, "Killed tape", seconds=6)
+    wait_until(lambda: record.state == "idle" and record.recorder is None, 60, "the recording to be saved")
+    folder = record.output
+    assert not record.checks.unfinished()  # postponed: nothing has checked it
+    (folder / "report.json").unlink()
+    document = json.loads((folder / "session.json").read_text())
+    document[STATE_KEY] = SessionState().to_dict()
+    (folder / "session.json").write_text(json.dumps(document))
+    master = hashlib.sha256((folder / "master.mkv").read_bytes()).hexdigest()
+    finding = inspect_session(folder, now=(folder / "master.mkv").stat().st_mtime + 60)
+    assert (finding.status, finding.needs_recovery, finding.needs_check) == ("interrupted", False, True)
+
+    record.find_interrupted()
+    assert not record.checks.unfinished()  # still postponed when the app starts
+    window.store.set("verification.after_recording", "automatic")
+    wait_until(lambda: inspect_session(folder).status != "active", 30, "the master to count as no longer written")
+    record.find_interrupted()
+    assert record.checks.unfinished() == [str(folder)]
+    wait_until(lambda: not record.checks.unfinished(), 120, "the check to finish")
+    wait_until(lambda: "interrupted" in record.result.text(), 10, "the result to be shown")
+
+    session = load_session(folder)
+    assert (session.state.recording, session.state.integrity) == (RecordingState.INTERRUPTED, IntegrityState.PASSED)
+    assert session.report["reconstructed"] is True
+    assert session.report["automatic_checks"] == "incomplete"
+    assert session.report["errors"] == []
+    text = record.result.text()
+    assert "Capture was closed or crashed while it was recording" in text
+    assert "Recording was interrupted" in text and "passed its checks" in text
+    assert "Saved and checked" not in text
+    assert hashlib.sha256((folder / "master.mkv").read_bytes()).hexdigest() == master
+    assert inspect_session(folder).needs_check is False
+
+
+@needs_engine
 def test_recording_stays_clean_while_a_conversion_runs_beside_it(make_window, wait_until, tmp_path):
     """Load test: a lossless conversion of another tape runs while the test signal is recorded."""
     import subprocess
