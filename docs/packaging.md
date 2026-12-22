@@ -54,7 +54,9 @@ Files:
 
 ### Reproducible builds
 
-File times, the build time and the build host name are pinned to the commit. The Package
+File times, the build time and the build host name are pinned to the commit, and the build
+always runs in the same scratch folder (`/var/tmp/capture-rpmbuild`), because RPM records
+that path inside the packages. The Package
 workflow builds every commit twice and fails if the two results are not byte-for-byte
 identical. `SHA256SUMS` is published with each release so a download can be checked.
 

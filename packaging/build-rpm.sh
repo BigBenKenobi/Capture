@@ -4,7 +4,8 @@
 #   packaging/build-rpm.sh [OUTPUT_FOLDER]        default: dist/rpm
 #
 # Environment:
-#   CAPTURE_RELEASE   the RPM release number (default 1)
+#   CAPTURE_RELEASE     the RPM release number (default 1)
+#   CAPTURE_BUILD_DIR   scratch folder (default /var/tmp/capture-rpmbuild); it is emptied first
 #
 # Needs: git rpm-build python3-devel python3-pip python3-setuptools python3-wheel
 #        python3-numpy desktop-file-utils appstream
@@ -27,7 +28,10 @@ rpm_version=$(python3 packaging/release_tools.py rpm-version "$py_version")
 SOURCE_DATE_EPOCH=$(git log -1 --format=%ct)
 export SOURCE_DATE_EPOCH
 
-top=$(mktemp -d)
+# A fixed build folder: RPM records its path inside the packages, so a random temporary
+# folder would make every build differ.
+top=${CAPTURE_BUILD_DIR:-/var/tmp/capture-rpmbuild}
+rm -rf "$top"
 trap 'rm -rf "$top"' EXIT
 mkdir -p "$top/SOURCES" "$output"
 git archive --format=tar --prefix="capture-vhs-$py_version/" HEAD \
