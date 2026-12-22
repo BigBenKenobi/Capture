@@ -106,7 +106,7 @@ jobs:
           cat > "$HOME/.config/capture/settings.json" <<'JSON'
           {"schema": "capture.settings", "schema_version": 1, "settings": {"notifications": {"sound": true}}}
           JSON
-          (cd "$HOME" && sha256sum Videos/Capture/tape-001/* .config/capture/settings.json) | tee /tmp/before.sha256
+          (cd "$HOME" && sha256sum Videos/Capture/tape-001/*) | tee /tmp/before.sha256
       - name: Clean install (dnf resolves every dependency from Fedora alone)
         run: |
           test ! -e /usr/bin/capture
@@ -166,13 +166,18 @@ jobs:
         shell: bash
       - name: Upgrade to the next release
         run: |
+          # The recording must be untouched since before the first install. The settings file is
+          # compared from here on: opening the window above saved its size there, as it should,
+          # and the person's own choice (the sound) must still be in it.
+          grep -q '"sound": true' "$HOME/.config/capture/settings.json"
+          (cd "$HOME" && sha256sum .config/capture/settings.json) | tee /tmp/settings.sha256
           dnf -y -q install ./rpm-upgrade/capture-vhs-*.noarch.rpm
           rpm -q --qf '%{RELEASE}\n' capture-vhs | grep '^2\.'
           test "$(rpm -qa capture-vhs | wc -l)" = 1
           capture --version
           capture settings show | grep 'notifications.sound = true'
           rpm -V capture-vhs
-          (cd "$HOME" && sha256sum -c /tmp/before.sha256)
+          (cd "$HOME" && sha256sum -c /tmp/before.sha256 /tmp/settings.sha256)
       - name: Remove the package
         run: |
           dnf -y -q remove capture-vhs
@@ -181,7 +186,7 @@ jobs:
           leftovers=$(find /usr/lib/python3*/site-packages -maxdepth 1 -name 'capture*' || true)
           test -z "$leftovers" || { echo "Left behind: $leftovers"; exit 1; }
       - name: Recordings and settings are exactly as they were
-        run: cd "$HOME" && sha256sum -c /tmp/before.sha256
+        run: cd "$HOME" && sha256sum -c /tmp/before.sha256 /tmp/settings.sha256
       - name: Keep the logs when something fails
         if: failure()
         uses: actions/upload-artifact@v4
