@@ -26,6 +26,21 @@ def qapp():
     yield app
 
 
+@pytest.fixture(autouse=True)
+def _delete_finished_widgets(qapp):
+    """Really destroy what a test handed to ``deleteLater()``.
+
+    ``processEvents()`` does not run deferred deletions, so without this every window a test
+    built stayed alive for the whole run, and each later ``setStyleSheet`` had to restyle all
+    of them: window setup grew from under a second to twenty by the end of the suite.
+    """
+    from PySide6.QtCore import QCoreApplication, QEvent
+
+    yield
+    QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+    qapp.processEvents()
+
+
 @pytest.fixture
 def settings(tmp_path):
     """Private settings for one test; never the user's real settings."""
