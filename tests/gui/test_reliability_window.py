@@ -1,10 +1,12 @@
 """The Record tab shows live capture health and offers to recover interrupted recordings."""
 
+import os
 import shutil
 import sys
 from pathlib import Path
 
 import pytest
+from PySide6.QtWidgets import QMessageBox
 
 from capture.metadata.session import load_session
 from capture.metadata.states import RecordingState
@@ -420,3 +422,55 @@ def test_the_reason_a_recording_stopped_by_itself_is_said_first_in_plain_words(m
     assert "What was recorded up to then is saved" in headline
     assert record.interruption_headline({"errors": []}) == ""
     assert "stopped responding" not in record.outcome_notes(report)  # said once, not twice
+
+
+def unchecked_interrupted_session(folder, report=True):
+    """A whole master that nothing has checked: unplugged with the check postponed, or Capture killed."""
+    import json
+
+    session = interrupted_session(folder)
+    if report:
+        document = json.loads((session / "report.json").read_text())
+        del document["automatic_checks"]
+        (session / "report.json").write_text(json.dumps(document))
+    else:
+        (session / "report.json").unlink()
+        old = (session / "master.mkv").stat().st_mtime - 60  # not written moments ago: nothing is recording
+        os.utime(session / "master.mkv", (old, old))
+    return session
+
+
+@pytest.mark.ffmpeg
+@pytest.mark.skipif(not shutil.which("ffmpeg"), reason="FFmpeg is required")
+@pytest.mark.parametrize("report", [True, False], ids=["unplugged, check postponed", "Capture killed, no report"])
+def test_interrupted_recordings_with_a_whole_master_are_checked_as_the_setting_says(
+    make_tab, monkeypatch, tmp_path, report
+):
+    session = unchecked_interrupted_session(tmp_path / "captures" / "wedding-1994", report)
+    faults.complete_session(tmp_path / "captures" / "checked-already")
+    queued, questions, mode = [], [], ["postpone"]
+    monkeypatch.setattr(main_window.RecordTab, "check_mode", lambda self: mode[0])
+    record = make_tab([LIVE2])
+    monkeypatch.setattr(record.checks, "add", queued.append)
+    answer = [QMessageBox.StandardButton.No]
+    monkeypatch.setattr(QMessageBox, "question", lambda *a, **k: questions.append(a[2]) or answer[0])
+
+    record.find_interrupted()
+    assert (queued, questions) == ([], [])  # postponed means postponed
+    assert not record.recover_button.isVisible()  # nothing to salvage: the file is whole
+
+    mode[0] = "ask"
+    record.find_interrupted()
+    assert queued == [] and len(questions) == 1 and "wedding-1994" in questions[0]
+    record.find_interrupted()
+    assert len(questions) == 1  # asked once, not on every look at the folder
+
+    record.asked_to_check.clear()
+    answer[0] = QMessageBox.StandardButton.Yes
+    record.find_interrupted()
+    assert queued == [str(session)]
+
+    queued.clear()
+    mode[0] = "automatic"
+    record.find_interrupted()
+    assert queued == [str(session)]  # only the unchecked one, never the recording already checked

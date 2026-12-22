@@ -33,10 +33,19 @@ class Refusals(unittest.TestCase):
         with self.assertRaisesRegex(CannotVerify, "use recovery"):
             verify_session(self.session)
 
+    def test_a_recording_still_in_progress_is_not_checked(self):
+        from capture.recovery.marker import RecordingMarker
+
+        self.write("session.json", {"wallclock_origin": 1.0})
+        self.write("master.mkv", "x")
+        RecordingMarker(self.session).create()  # this process is alive, so the recorder counts as running
+        with self.assertRaisesRegex(CannotVerify, "still in progress"):
+            verify_session(self.session)
+
     def test_damaged_report(self):
         self.write("session.json", {"wallclock_origin": 1.0})
         self.write("report.json", "{ not json")
-        with self.assertRaisesRegex(CannotVerify, "missing or damaged"):
+        with self.assertRaisesRegex(CannotVerify, "damaged"):
             verify_session(self.session)
 
     def test_missing_master(self):

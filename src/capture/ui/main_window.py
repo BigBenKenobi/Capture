@@ -535,6 +535,7 @@ class RecordTab(QWidget):
         self.alerts.setWordWrap(True)
         self.alerts.setVisible(False)
         self.interrupted = []
+        self.asked_to_check = set()
         self.recover_button = QPushButton()
         self.recover_button.setVisible(False)
         self.recover_button.clicked.connect(self.recover_interrupted)
@@ -1016,9 +1017,17 @@ class RecordTab(QWidget):
         findings = scan_library(self.root)
         self.interrupted = [finding for finding in findings
                             if finding.status == "interrupted" and finding.needs_recovery]
-        for finding in findings:  # Finished recordings whose check never completed are checked now.
-            if finding.status == "verification_pending" and self.check_mode() == "automatic":
-                self.checks.add(finding.path)
+        # Recordings with a whole master that was never checked are checked as the setting says. That
+        # includes interrupted ones: a device unplugged, or Capture closed or crashed while FFmpeg
+        # finished the file. Their result still says the recording was interrupted.
+        unchecked = [finding.path for finding in findings
+                     if getattr(finding, "needs_check", finding.status == "verification_pending")
+                     and finding.path not in self.checks.unfinished()]
+        if unchecked and self.check_mode() == "automatic":
+            for path in unchecked:
+                self.checks.add(path)
+        elif unchecked and self.check_mode() == "ask":
+            self.ask_to_check([path for path in unchecked if path not in self.asked_to_check])
         count = len(self.interrupted)
         self.recover_button.setVisible(bool(count))
         self.recover_button.setEnabled(True)
@@ -1029,6 +1038,22 @@ class RecordTab(QWidget):
                                            "what survived is copied into a separate file.")
             log.warning("Interrupted recordings found in %s: %s", self.root, names)
         self.offer_latest_continuation()
+
+    def ask_to_check(self, sessions):
+        """Ask once per recording whether the ones found unchecked should be checked now."""
+        if not sessions:
+            return
+        self.asked_to_check.update(sessions)
+        names = ", ".join(Path(session).name for session in sessions[:5])
+        answer = QMessageBox.question(
+            self, "Check these recordings now?",
+            f"{len(sessions)} saved recording{'s have' if len(sessions) > 1 else ' has'} not been checked yet: "
+            f"{names}{'…' if len(sessions) > 5 else ''}.\n\nCheck now, in the background?\n\n"
+            "If you choose No they stay marked as not yet checked until you start the check from Diagnostics.",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No, QMessageBox.StandardButton.Yes)
+        if answer == QMessageBox.StandardButton.Yes:
+            for session in sessions:
+                self.checks.add(session)
 
     def recover_interrupted(self):
         sessions = [finding.path for finding in self.interrupted]
