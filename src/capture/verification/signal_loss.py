@@ -39,32 +39,38 @@ DISCONTINUITY_ERROR = "Captured input has timestamp discontinuities"
 CLOCK_SPAN_ERROR = "Audio/video clock span errors differ by more than"
 # Event kinds that mean "no usable picture was arriving".
 LOSS_KINDS = ("blue_screen", "blank_video", "signal_loss", "missing_frames", "write_stall")
-# A gap may sit this far outside the noted event: the event's start is found from the preview
-# (a few frames per second, with a hold-off), and the frames lost when sync returns arrive as
-# the picture comes back, just after the event ends.
-MARGIN_SECONDS = 3.0
+# A gap may sit this far outside the noted event: the frames are lost as sync goes, a moment
+# before the device's no-signal picture reaches the preview, and again as the picture comes
+# back, just after the event ends. On the USB-Live2 (2026-12-22) the gaps were up to 0.6 s
+# before an event's start and 0.15 s after its end.
+MARGIN_SECONDS = 2.0
 FRAME = Fraction(1, 25)
 GAP_TOLERANCE = Fraction(1, 50)  # the engine's own tolerance for one video frame
 
 
-def video_gaps(source: Path, hashes) -> list[dict[str, float]]:
-    """Every video timestamp gap in the input audit: ``at_seconds`` (from the first frame) and ``gap_seconds``.
+def video_gaps(source: Path, hashes, windows: list[tuple[float, float]] | None = None):
+    """Every video timestamp gap in the input audit, and the timing drift inside ``windows``.
 
-    The rule is the engine's (``compare_audit``): a frame that does not follow the previous
-    one by one frame period, give or take half a frame.
+    Returns ``(gaps, drift_seconds)``. Each gap has ``at_seconds`` (the frame's own timestamp,
+    which is on the capture clock the signal events use) and ``gap_seconds``. The rule is the
+    engine's (``compare_audit``): a frame that does not follow the previous one by one frame
+    period, give or take half a frame. ``drift_seconds`` adds up the smaller deviations of the
+    frames inside ``windows``: with no signal the device free-runs at a slightly different
+    rate, which is part of the same loss and not a fault of the recording.
     """
     gaps: list[dict[str, float]] = []
-    first = last = None
+    drift = Fraction(0)
+    last = None
     for record in hashes(source, 0):
         pts = record[0]
         if last is not None:
             gap = pts - last - FRAME
             if pts <= last or abs(gap) > GAP_TOLERANCE:
-                gaps.append({"at_seconds": float(pts - first), "gap_seconds": float(gap)})
-        if first is None:
-            first = pts
+                gaps.append({"at_seconds": float(pts), "gap_seconds": float(gap)})
+            elif windows and any(start <= pts <= end for start, end in windows):
+                drift += gap
         last = pts
-    return gaps
+    return gaps, float(drift)
 
 
 def loss_intervals(events: Any, recording_seconds: float) -> list[dict[str, Any]]:
@@ -123,15 +129,15 @@ def explain_signal_loss(folder: str | Path, report: dict[str, Any], hashes) -> d
     document, problem = read_json_checked(folder / "evidence" / "signal-events.json", {})
     if problem or not isinstance(document, dict):
         return _decline(report, "no signal events were saved with this recording")
+    video = master["video"]
+    intervals = loss_intervals(document.get("events"), float(video.get("end_pts", 0.0)))
+    windows = [(item["start"] - MARGIN_SECONDS, item["end"] + MARGIN_SECONDS) for item in intervals]
     try:
-        gaps = video_gaps(folder / "source.framehash", hashes)
+        gaps, drift = video_gaps(folder / "source.framehash", hashes, windows)
     except (OSError, RuntimeError, ValueError) as error:
         return _decline(report, f"the input audit could not be re-read: {error}")
-    if not gaps or len(gaps) != master["video"].get("discontinuities"):
+    if not gaps or len(gaps) != video.get("discontinuities"):
         return _decline(report, "the gaps found do not match the check's own count")
-    video = master["video"]
-    seconds = float(video.get("end_pts", 0.0)) - float(video.get("first_pts", 0.0))
-    intervals = loss_intervals(document.get("events"), seconds)
     for gap in gaps:
         inside = next(
             (
@@ -147,12 +153,13 @@ def explain_signal_loss(folder: str | Path, report: dict[str, Any], hashes) -> d
             )
         gap["event"] = inside["id"]
         gap["event_kind"] = inside["kind"]
-    # What is left of the video clock error once the explained gaps are taken out must fit
-    # the engine's own allowance; otherwise something else is wrong with the timing.
+    # What is left of the clock error once the losses are taken out must fit the engine's own
+    # allowance; otherwise something else is wrong with the timing. Taken out: the gaps
+    # themselves (positive and negative) and the device's drift while it had no signal.
     allowed = float(master.get("relative_clock_span_allowed_seconds") or 0.1)
-    net = sum(gap["gap_seconds"] for gap in gaps)
+    net = sum(gap["gap_seconds"] for gap in gaps) + drift
     relative = float(master.get("relative_clock_span_error_seconds") or 0.0)
-    # relative = audio span error - video span error, and the gaps lengthen the video span by ``net``.
+    # relative = audio span error - video span error, and the losses lengthen the video span by ``net``.
     leftover = abs(relative + net)
     if leftover > allowed:
         return _decline(report, f"{leftover * 1000:.0f} ms of clock error remains after the gaps are accounted for")
@@ -164,6 +171,7 @@ def explain_signal_loss(folder: str | Path, report: dict[str, Any], hashes) -> d
         "losses": merged([item for item in intervals if any(gap.get("event") == item["id"] for gap in gaps)]),
         "gaps": gaps,
         "video_seconds_missing": round(sum(max(0.0, gap["gap_seconds"]) for gap in gaps), 3),
+        "drift_while_lost_seconds": round(drift, 4),
         "clock_error_left_over_seconds": round(leftover, 4),
         "margin_seconds": MARGIN_SECONDS,
         "set_aside_errors": timing,

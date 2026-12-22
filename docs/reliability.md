@@ -173,10 +173,11 @@ separate outcome **only when all of this holds**:
 
 1. they are the only errors (a content mismatch, a late end, an audio timing error and so on still fail);
 2. the sound has no gaps;
-3. every video gap lies inside, or within 3 seconds of, a picture-loss event noted while recording
+3. every video gap lies inside, or within 2 seconds of, a picture-loss event noted while recording
    (blue screen, blank picture, combined signal loss, missing frames, write stall); a merely still picture
    does not count;
-4. the clock error left once those gaps are added up is within the engine's own allowance.
+4. the clock error left is within the engine's own allowance, once the gaps (positive and negative) and
+   the device's drift while it had no signal are taken out. Drift outside a noted loss is not excused.
 
 Then the report keeps the errors under `signal_loss.set_aside_errors`, lists the gaps and the times the
 signal was lost, and `automatic_checks` becomes `signal_loss`, never `pass`. The session shows integrity
@@ -186,7 +187,9 @@ signal was lost, and `automatic_checks` becomes `signal_loss`, never `pass`. The
 `signal_loss.why_not` note, and the recording fails as before. The engine is not changed.
 
 Not yet confirmed on the hardware: that a re-run of the composite-lead test now ends in this outcome, and
-that the 3 second margin suits real tape dropouts.
+that the 2 second margin suits real tape dropouts. On the hardware recording the seven gaps were at most
+0.6 s before a blue-screen event began and 0.15 s after one ended, and summed to 144 ms of the 206 ms video
+clock error; the rest built up while the device had no signal.
 
 ## Health numbers
 

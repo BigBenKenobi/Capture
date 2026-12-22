@@ -19,25 +19,29 @@ from capture.metadata.states import IntegrityState, SignalQualityState
 from capture.verification.signal_loss import VERDICT, explain_signal_loss, video_gaps
 
 # (seconds into the recording, gap in milliseconds): loss and return of sync, twice.
-GAPS = [(33.2, 64), (33.6, -24), (48.3, 48), (48.9, 40), (64.9, 40), (77.5, 46), (78.1, 40)]
+GAPS = [(32.430, 64), (32.446, -24), (48.487, 40), (64.512, 64), (64.528, -24), (77.832, 48), (77.848, -24)]
 EVENTS = [
-    {"id": "blue_screen-1", "kind": "blue_screen", "start": 33.0, "end": 48.4, "severity": "warning"},
+    {"id": "blue_screen-1", "kind": "blue_screen", "start": 32.999, "end": 48.376, "severity": "warning"},
     {"id": "frozen_video-2", "kind": "frozen_video", "start": 10.0, "end": 12.0, "severity": "info"},
-    {"id": "blue_screen-3", "kind": "blue_screen", "start": 64.8, "end": 77.7, "severity": "warning"},
+    {"id": "blue_screen-3", "kind": "blue_screen", "start": 64.765, "end": 77.678, "severity": "warning"},
 ]
+FIRST = Fraction(645, 1000)  # the master's video starts here on the capture clock
+DRIFT_PER_FRAME = Fraction(1, 12500)  # with no signal the device free-runs 0.2% slow: 80 microseconds a frame
 DISCONTINUITY = "Captured input has timestamp discontinuities; inspect the master timing report."
 CLOCK = "Audio/video clock span errors differ by more than 100 ms; review drift."
 
 
-def frames(gaps, seconds=90):
-    """Video framehash records (pts, dts, duration, size) with the given gaps."""
+def frames(gaps, seconds=90, drift_in=()):
+    """Video framehash records (pts, dts, duration, size): each gap lands on the frame nearest its time,
+    and inside ``drift_in`` intervals every frame is a little late."""
     pending = sorted(gaps)
-    pts = Fraction(1, 2)  # the first frame is not at zero, as in a real capture
-    start = pts
+    pts = FIRST
     records = []
-    while pts - start < seconds:
-        if pending and float(pts - start) >= pending[0][0]:
+    while pts - FIRST < seconds:
+        if pending and float(pts) >= pending[0][0] - 0.045:  # one gap a frame, as on the device
             pts += Fraction(pending.pop(0)[1], 1000)
+        if any(start <= pts <= end for start, end in drift_in):
+            pts += DRIFT_PER_FRAME
         records.append((pts, pts, Fraction(1, 25), 829440))
         pts += Fraction(1, 25)
     return records
@@ -50,7 +54,7 @@ class Case(unittest.TestCase):
         (self.folder / "evidence").mkdir()
         (self.folder / "source.framehash").write_text("stand-in; read through the fake reader below\n")
         self.write_events(EVENTS)
-        self.records = frames(GAPS)
+        self.records = frames(GAPS, drift_in=[(33.0, 48.3), (64.8, 77.6)])
 
     def write_events(self, events):
         (self.folder / "evidence" / "signal-events.json").write_text(
@@ -62,14 +66,15 @@ class Case(unittest.TestCase):
         return iter(self.records)
 
     def report(self, gaps=GAPS, errors=(DISCONTINUITY, CLOCK), audio_error=0.0006):
-        net = sum(gap for _, gap in gaps) / 1000
+        records = self.records
+        net = float(records[-1][0] + records[-1][2] - records[0][0] - Fraction(len(records), 25))
         return {
             "errors": list(errors),
             "clean_exit": True,
             "duration_completed": True,
             "automatic_checks": "fail",
             "master": {
-                "video": {"discontinuities": len(gaps), "first_pts": 0.5, "end_pts": 90.5 + net,
+                "video": {"discontinuities": len(gaps), "first_pts": float(FIRST), "end_pts": float(FIRST) + 90 + net,
                           "clock_span_error_seconds": net},
                 "audio": {"discontinuities": 0, "clock_span_error_seconds": audio_error},
                 "relative_clock_span_error_seconds": audio_error - net,
@@ -98,10 +103,12 @@ class Explained(Case):
         self.assertNotEqual(report["automatic_checks"], "pass")
         loss = report["signal_loss"]
         self.assertTrue(loss["explained"])
-        self.assertEqual(loss["losses"], [{"start": 33.0, "end": 48.4}, {"start": 64.8, "end": 77.7}])
+        self.assertEqual(loss["losses"], [{"start": 32.999, "end": 48.376}, {"start": 64.765, "end": 77.678}])
         self.assertEqual(len(loss["gaps"]), 7)
         self.assertEqual({gap["event"] for gap in loss["gaps"]}, {"blue_screen-1", "blue_screen-3"})
-        self.assertAlmostEqual(loss["video_seconds_missing"], 0.278, places=3)
+        self.assertAlmostEqual(loss["video_seconds_missing"], 0.216, places=3)
+        self.assertAlmostEqual(sum(gap["gap_seconds"] for gap in loss["gaps"]), 0.144, places=3)  # negatives count
+        self.assertGreater(loss["drift_while_lost_seconds"], 0.04)  # the device's free-running, taken out too
         self.assertEqual(loss["set_aside_errors"], [DISCONTINUITY, CLOCK])  # kept on record, not thrown away
         self.assertLess(loss["clock_error_left_over_seconds"], 0.01)
         # The master is intact; the signal quality carries the bad news.
@@ -113,7 +120,7 @@ class Explained(Case):
         self.records = frames(gaps)
         report = self.explain(self.report(gaps, errors=(DISCONTINUITY,)))
         self.assertTrue(report["signal_loss"]["explained"])
-        self.assertEqual(report["signal_loss"]["losses"], [{"start": 33.0, "end": 48.4}])
+        self.assertEqual(report["signal_loss"]["losses"], [{"start": 32.999, "end": 48.376}])
 
     def test_a_loss_still_going_on_at_the_stop_reaches_the_end_of_the_recording(self):
         gaps = [(70.0, 64), (85.0, 48)]
@@ -121,18 +128,49 @@ class Explained(Case):
         self.write_events([{"id": "blue_screen-1", "kind": "blue_screen", "start": 69.5, "end": None}])
         report = self.explain(self.report(gaps))
         self.assertTrue(report["signal_loss"]["explained"])
-        self.assertAlmostEqual(report["signal_loss"]["losses"][0]["end"], 90.1, delta=0.2)
+        self.assertAlmostEqual(report["signal_loss"]["losses"][0]["end"], 90.757, delta=0.01)  # the end of the video
 
     def test_an_early_stop_with_signal_loss_stays_incomplete(self):
         report = self.report()
         report["duration_completed"] = False
         self.assertEqual(self.explain(report)["automatic_checks"], "incomplete")
 
-    def test_gap_times_are_measured_from_the_first_frame(self):
-        found = video_gaps(self.folder / "source.framehash", self.hashes)
+    def test_gap_times_are_on_the_capture_clock_and_negative_gaps_are_kept(self):
+        found, drift = video_gaps(self.folder / "source.framehash", self.hashes)
         self.assertEqual(len(found), 7)
-        self.assertAlmostEqual(found[0]["at_seconds"], 33.2 + 0.064, delta=0.05)
+        self.assertEqual(drift, 0.0)  # no windows given
+        self.assertAlmostEqual(found[0]["at_seconds"], 32.430, delta=0.045)
+        self.assertAlmostEqual(found[0]["gap_seconds"], 0.064, places=6)
         self.assertAlmostEqual(found[1]["gap_seconds"], -0.024, places=6)
+        self.assertAlmostEqual(found[1]["at_seconds"] - found[0]["at_seconds"], 0.016, places=6)
+
+    def test_gap_just_before_the_event_and_just_after_it_are_accepted_as_on_the_hardware(self):
+        report = self.explain(self.report())
+        first, last = report["signal_loss"]["gaps"][0], report["signal_loss"]["gaps"][-1]
+        self.assertLess(first["at_seconds"], 32.999)  # about 0.6 s before the blue screen was seen
+        self.assertGreater(last["at_seconds"], 77.678)  # just after it ended
+        self.assertEqual((first["event"], last["event"]), ("blue_screen-1", "blue_screen-3"))
+
+    def test_long_loss_with_the_device_free_running_is_still_explained(self):
+        # Five minutes without a signal: the device's own drift alone would exceed the 100 ms allowance.
+        gaps = [(40.0, 64), (340.1, 48)]
+        self.records = frames(gaps, seconds=400, drift_in=[(40.5, 340.0)])
+        self.write_events([{"id": "blue_screen-1", "kind": "blue_screen", "start": 40.4, "end": 340.0}])
+        report = self.report(gaps)
+        self.assertGreater(abs(report["master"]["relative_clock_span_error_seconds"]), 0.6)
+        result = self.explain(report)
+        self.assertTrue(result["signal_loss"]["explained"], result["signal_loss"])
+        self.assertLess(result["signal_loss"]["clock_error_left_over_seconds"], 0.01)
+
+    def test_the_same_drift_outside_any_loss_is_not_excused(self):
+        gaps = [(40.0, 64), (60.1, 48)]
+        self.records = frames(gaps, seconds=400, drift_in=[(100.0, 400.0)])
+        self.write_events([{"id": "blue_screen-1", "kind": "blue_screen", "start": 40.4, "end": 60.0}])
+        before = self.report(gaps)
+        result = self.explain(copy.deepcopy(before))
+        self.assertFalse(result["signal_loss"]["explained"])
+        self.assertIn("clock error remains", result["signal_loss"]["why_not"])
+        self.assertEqual(result["errors"], before["errors"])
 
 
 class StillAFailure(Case):
