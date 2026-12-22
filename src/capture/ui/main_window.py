@@ -35,9 +35,12 @@ from ..diagnostics import logs as diagnostics_logs
 from ..diagnostics.report import export_diagnostic_report, technical_details
 from ..engine import hardware_capture as hardware
 from ..engine import preview_check as preview
-from ..metadata.session import load_session
+from ..metadata.session import load_session, update_state
 from ..metadata.states import IntegrityState, RecordingState
 from ..recording import lifecycle, preservation
+from ..recording.guard import RecordingGuard
+from ..recovery import RecoveryRefused, recover_session, scan_library
+from ..reliability import disk as disk_guard
 from ..settings.paths import default_capture_root
 from .archive_actions import ArchiveActions
 from .calibrate_tab import CalibrateTab
@@ -182,24 +185,39 @@ class Bridge(QObject):
     phase = Signal(str)
     finished = Signal(dict)
     preview_failed = Signal(str)
+    health = Signal(object)  # reliability.health.HealthSnapshot, about twice a second
+    recovered = Signal(list)  # results of salvaging interrupted recordings
 
 
 class Recorder:
     def __init__(self, args, bridge):
         self.args, self.bridge = args, bridge
         self.stop = hardware.StopRequest()
+        self.guard = None  # watches disk space, signal and health once the session folder exists
         self.thread = threading.Thread(target=self.run, daemon=True)
         self.thread.start()
 
     # Called by hardware.record() on the worker thread.
     def frame(self, pixels):
         self.bridge.frame.emit(pixels)
+        if self.guard:
+            self.guard.frame(pixels)
 
     def audio(self, samples):
         self.bridge.audio.emit(samples)
+        if self.guard:
+            self.guard.audio(samples)
 
     def status(self, values):
         self.bridge.status.emit(values)
+        if self.guard:
+            self.guard.status(values)
+
+    def finish_guard(self, report):
+        """Save signal events, release the suspend lock and clear the recording marker."""
+        guard, self.guard = self.guard, None
+        if guard:
+            guard.finish(report)
 
     def run(self):
         args = self.args
@@ -214,8 +232,13 @@ class Recorder:
                 "synthetic": args.synthetic, "hardware_verified": False, "app": "capture_app"}))
             # Versions, device identity and settings, saved first so an interrupted capture keeps them.
             notes = [preservation.capture_started(args.output, command, args, origin)]
+            self.guard = RecordingGuard(
+                args.output, self.stop, video=None if args.synthetic else args.video,
+                audio=None if args.synthetic else args.audio, on_health=self.bridge.health.emit,
+                display_awake=getattr(args, "display_awake", False)).start()
             self.bridge.phase.emit("recording")
             report = lifecycle.stamp_report(hardware.record(args, origin, command, ui=self, stop=self.stop))
+            self.finish_guard(report)
             hardware.write_json(args.output / "report.json", report)
             lifecycle.recording_finished(args.output, report, args.duration)
             lifecycle.checking_started(args.output)
@@ -233,6 +256,7 @@ class Recorder:
             diagnostics_logs.report_exception(type(error), error, error.__traceback__, where="the recorder thread")
             report.setdefault("errors", []).append(f"Unexpected error: {type(error).__name__}: {error}")
             report.setdefault("automatic_checks", "fail")
+        self.finish_guard(report)
         report["output"] = str(args.output)
         self.bridge.finished.emit(report)
 
@@ -428,11 +452,21 @@ class RecordTab(QWidget):
         self.stats = {}
         for row, (key, name) in enumerate((("state", "State"), ("elapsed", "Elapsed"), ("remaining", "Stops in"),
                                            ("size", "Master size"), ("disk", "Disk free"),
-                                           ("room", "Room for"), ("av", "On disk A / V"))):
+                                           ("room", "Room for"), ("av", "On disk A / V"),
+                                           ("frames", "Frames"), ("missing", "Missing frames"),
+                                           ("fps", "Frame rate"), ("drift", "Audio clock"),
+                                           ("device", "Device"))):
             grid.addWidget(QLabel(name), row, 0)
             self.stats[key] = stat_label()
             grid.addWidget(self.stats[key], row, 1)
 
+        self.alerts = QLabel()  # live warnings during a recording: disk space and signal events
+        self.alerts.setWordWrap(True)
+        self.alerts.setVisible(False)
+        self.interrupted = []
+        self.recover_button = QPushButton()
+        self.recover_button.setVisible(False)
+        self.recover_button.clicked.connect(self.recover_interrupted)
         self.result = QLabel()
         self.result.setWordWrap(True)
         self.result.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
@@ -449,7 +483,9 @@ class RecordTab(QWidget):
         right.addLayout(form)
         right.addWidget(self.button)
         right.addWidget(stats)
+        right.addWidget(self.alerts)
         right.addWidget(self.result)
+        right.addWidget(self.recover_button)
         right.addWidget(self.open_folder)
         right.addWidget(self.copy_details)
         right.addStretch()
@@ -467,6 +503,8 @@ class RecordTab(QWidget):
         self.bridge.phase.connect(self.show_phase)
         self.bridge.finished.connect(self.done)
         self.bridge.preview_failed.connect(self.preview_failed)
+        self.bridge.health.connect(self.show_health)
+        self.bridge.recovered.connect(self.recovery_done)
 
         self.root = Path(settings.value("output_root", str(default_capture_root())))
         self.show_folder()
@@ -477,6 +515,7 @@ class RecordTab(QWidget):
         self.refresh_disk()
         self.set_state("idle")
         QTimer.singleShot(0, self.restart_idle)
+        QTimer.singleShot(0, self.find_interrupted)
 
     # -- helpers
     @staticmethod
@@ -505,6 +544,7 @@ class RecordTab(QWidget):
             self.settings.setValue("output_root", chosen)
             self.show_folder()
             self.refresh_disk()
+            self.find_interrupted()
 
     @property
     def synthetic(self):
@@ -592,16 +632,14 @@ class RecordTab(QWidget):
             self.result.setText("<b>No capture device.</b> Plug in the USB-Live2, or choose the test signal as the "
                                 "source to try Capture without it.")
             return
-        try:
-            # The folder may not exist yet; measure the nearest existing parent.
-            free = shutil.disk_usage(next(path for path in (self.root, *self.root.parents) if path.exists())).free
-        except (OSError, StopIteration) as error:
-            self.result.setText(f"<b>Cannot use this folder.</b><br>{self.root}<br>{error}")
+        space = disk_guard.preflight(self.root, self.duration or None)
+        if space.storage != disk_guard.STORAGE_OK:
+            self.result.setText(f"<b>Cannot use this folder.</b><br>{self.root}<br>{space.message}")
             return
-        if self.duration and free < self.duration * MASTER_BYTES_PER_SECOND * 1.1:
+        if space.level == disk_guard.STOP:
             answer = QMessageBox.warning(self, "Not enough disk space",
-                                         f"{self.stop_after.currentText()} needs about "
-                                         f"{human_bytes(self.duration * MASTER_BYTES_PER_SECOND)}. Record anyway?",
+                                         f"{space.message}\n\nRecord anyway? Recording will stop by itself, "
+                                         "with the master finished properly, before the disk fills.",
                                          QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No)
             if answer != QMessageBox.StandardButton.Yes:
                 return
@@ -612,6 +650,10 @@ class RecordTab(QWidget):
         self.result.setText("")
         self.open_folder.setVisible(False)
         self.copy_details.setVisible(False)
+        self.recover_button.setVisible(False)
+        self.alerts.setVisible(False)
+        for key in ("frames", "missing", "fps", "drift", "device"):
+            self.stats[key].setText("—")
         log.info("Recording started: %s (duration %s s, input %s)", output, self.duration, self.input.currentText())
         self.set_state("starting")
         self.set_light("#ef5350", "REC")
@@ -651,6 +693,96 @@ class RecordTab(QWidget):
             self.stats["av"].setText(f"{clock(disk.get('audio', 0))} / {clock(disk.get('video', 0))}")
         if values.get("stopping") and self.state == "recording":
             self.set_state("stopping")
+
+    def show_health(self, health):
+        """Live capture health from the recording guard (what is on disk, not what is on screen)."""
+        if self.state not in ("recording", "stopping"):
+            return
+        self.stats["frames"].setText(f"{health.video_frames:,}")
+        colour = "#ef5350" if health.missing_frames else "#66bb6a"
+        self.stats["missing"].setText(f"<span style='color:{colour}'>{health.missing_frames}</span>"
+                                      + (f" · {health.suspected_repeats} still" if health.suspected_repeats else ""))
+        self.stats["missing"].setToolTip("Missing frames are gaps in the stored video timestamps (proven).\n"
+                                         "'Still' counts stretches where the picture did not change, which can "
+                                         "also be a still image on the tape.")
+        if health.frames_per_second is not None:
+            self.stats["fps"].setText(f"{health.frames_per_second:.2f} fps")
+        if health.audio_clock_deviation_seconds is not None:
+            self.stats["drift"].setText(f"{health.audio_clock_deviation_seconds * 1000:+.1f} ms")
+        if health.device_connected is not None:
+            self.stats["device"].setText("Connected" if health.device_connected else
+                                         "<span style='color:#ef5350'>Disconnected</span>")
+        if health.recording_seconds_remaining is not None:
+            self.stats["room"].setText(f"{health.recording_seconds_remaining / 3600:.1f} h of tape")
+        lines = []
+        if health.disk_level in ("warning", "critical", "stop") and self.recorder and self.recorder.guard:
+            message = self.recorder.guard.disk.last.message
+            lines.append(f"<span style='color:{'#ffa726' if health.disk_level == 'warning' else '#ef5350'}'>"
+                         f"⚠ {message}</span>")
+        for event in health.active_signal_events:
+            colour = {"severe": "#ef5350", "warning": "#ffa726"}.get(event["severity"], "#9a9ca3")
+            lines.append(f"<span style='color:{colour}'>● {event['message']}</span>")
+        if health.clipping and not any(e["kind"] == "audio_clipping" for e in health.active_signal_events):
+            lines.append("<span style='color:#ffa726'>● The sound is clipping.</span>")
+        self.alerts.setText("<br>".join(lines))
+        self.alerts.setVisible(bool(lines))
+
+    # -- interrupted recordings
+    def find_interrupted(self):
+        """Look for recordings in the capture folder that were cut off (crash, power loss, unplugged disk)."""
+        if self.state != "idle":
+            return
+        self.interrupted = [finding for finding in scan_library(self.root)
+                            if finding.status == "interrupted" and finding.needs_recovery]
+        count = len(self.interrupted)
+        self.recover_button.setVisible(bool(count))
+        self.recover_button.setEnabled(True)
+        if count:
+            names = ", ".join(Path(finding.path).name for finding in self.interrupted[:3])
+            self.recover_button.setText(f"Recover {count} interrupted recording{'s' if count > 1 else ''}…")
+            self.recover_button.setToolTip(f"{names}{'…' if count > 3 else ''}\nThe original files are never changed; "
+                                           "what survived is copied into a separate file.")
+            log.warning("Interrupted recordings found in %s: %s", self.root, names)
+
+    def recover_interrupted(self):
+        sessions = [finding.path for finding in self.interrupted]
+        self.recover_button.setEnabled(False)
+        self.recover_button.setText("Recovering…")
+
+        def work():
+            results = []
+            for session in sessions:
+                try:
+                    results.append((session, recover_session(session)))
+                except RecoveryRefused as error:
+                    results.append((session, {"outcome": "refused", "problems": [str(error)]}))
+                except Exception as error:  # noqa: BLE001 - one bad session must not stop the others
+                    log.exception("Recovery of %s failed", session)
+                    results.append((session, {"outcome": "failed", "problems": [str(error)]}))
+            self.bridge.recovered.emit(results)
+
+        threading.Thread(target=work, daemon=True).start()
+
+    def recovery_done(self, results):
+        lines = []
+        for session, result in results:
+            name = Path(session).name
+            if result.get("outcome") == "recovered":
+                try:
+                    update_state(session, reason=f"recovery attempt {result.get('attempt')}", live=False,
+                                 recording=RecordingState.RECOVERED)
+                except (OSError, ValueError) as error:
+                    log.warning("Could not store the recovered state for %s: %s", session, error)
+                check = {"matches_input_audit": "matches what was captured",
+                         "no_audit_evidence": "could not be compared with the capture",
+                         "mismatch": "differs from what was captured"}.get(result.get("content_check"), "not checked")
+                lines.append(f"<b>{name}</b>: {clock(result.get('survived_seconds', 0))} recovered into "
+                             f"{result.get('recovered_file')}; it {check}. The recording is incomplete.")
+            else:
+                lines.append(f"<b>{name}</b>: could not be recovered. " + " ".join(result.get("problems", [])[:2]))
+            log.info("Recovery of %s: %s", session, result.get("outcome"))
+        self.result.setText("<br>".join(lines))
+        self.find_interrupted()
 
     def refresh_disk(self):
         try:
@@ -692,6 +824,15 @@ class RecordTab(QWidget):
                     "The recording is saved but has not been verified.")
         for note in report.get("preservation_warnings", []):
             text += f"<br><span style='color:#ffa726'>⚠ {html.escape(note)}</span>"
+        reliability = report.get("reliability") or {}
+        if reliability.get("disk_stop"):
+            text += "<br>Recording was stopped because the disk was almost full."
+        for cause in reliability.get("failure_causes", []):
+            text += f"<br>{cause['message']}"
+        if reliability.get("signal_events"):
+            text += (f"<br>{reliability['signal_events']} signal event"
+                     f"{'s were' if reliability['signal_events'] > 1 else ' was'} noted for review.")
+        self.alerts.setVisible(False)
         self.result.setText(text)
         self.last_report = report
         self.open_folder.setVisible(exists)
