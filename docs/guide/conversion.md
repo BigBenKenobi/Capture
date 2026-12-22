@@ -25,12 +25,14 @@ passes its checks added to the queue with the current settings.
 
 | You want | Choose | Needs |
 |---|---|---|
-| Plays almost anywhere, including older televisions | H.264 | The extra codecs from RPM Fusion |
+| Plays almost anywhere, including older televisions | H.264 | Nothing extra (OpenH264); smaller files with the extra codecs from RPM Fusion |
 | Smaller files for newer televisions, computers and phones | H.265 | The extra codecs from RPM Fusion |
 | Smallest files for modern devices | AV1 | Included in Fedora's own FFmpeg |
 | A high-quality copy for further editing | Restored copy (lossless) | Nothing extra |
 
-Fedora's own FFmpeg package (`ffmpeg-free`) leaves out the H.264 and H.265 encoders.
+Fedora's own FFmpeg package (`ffmpeg-free`) leaves out the x264 and x265 encoders. H.264 copies
+are then made with OpenH264, which plays in the same places but makes larger files; H.265 is
+unavailable.
 **Diagnostics > Check this computer…** tells you which you have. To add them, enable RPM Fusion and run:
 
 ```
