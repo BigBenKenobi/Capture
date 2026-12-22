@@ -108,14 +108,15 @@ def test_new_notification_preferences_take_effect(window):
     assert seen == []
 
 
-def test_the_queue_hands_viewing_copies_to_the_real_convert_tab(window, qapp, tmp_path):
+def test_the_queue_shows_why_the_real_convert_tab_refused_a_copy(window, qapp, tmp_path):
+    """This recording has no measured field order, so the Convert tab will not guess one."""
     folder = tmp_path / "captures" / "Tape-001"
     batch = window.queue.session()
     item = batch.add("Wedding")
     batch.mark_started(item, folder)
     batch.mark_recorded(item, 60.0, False, folder)
-    jobs = window.queue.converter_jobs(window.convert)
     window.queue.start_copies()
-    added = window.queue.converter_jobs(window.convert)
-    assert len(added) == len(jobs) + 1 and "master.mkv" in str(added[-1].source)
-    assert batch.items[0].conversion == "running"
+    assert window.queue.converter_jobs(window.convert) == []
+    assert batch.items[0].conversion == "failed"
+    assert "field order" in window.queue.list.item(0).text()
+    assert not window.queue.copy_timer.isActive()

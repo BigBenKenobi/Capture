@@ -579,8 +579,14 @@ class QueueTab(QWidget):
                 continue
             made = self.queue_copy(converter, Path(job["session"]))
             if made is None:
+                # The Convert tab says why on its status line (for example an unknown field order).
+                status = getattr(converter, "queue_status", None)
+                reason = status.text().strip() if status is not None and hasattr(status, "text") else ""
                 batch.set_step(
-                    job["item_id"], "conversion", "failed", "could not be queued; check the settings on Convert"
+                    job["item_id"],
+                    "conversion",
+                    "failed",
+                    reason or "could not be queued; check the settings on Convert",
                 )
                 continue
             self.copies[job["item_id"]] = made
