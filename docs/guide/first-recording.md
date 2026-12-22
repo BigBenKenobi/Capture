@@ -41,12 +41,14 @@ to finish the file properly.
 
 ## Stopping
 
-Press **Stop**, or let the timer or the end-of-tape detector stop it. Then wait: Capture
-finishes the file, reads the entire master back and compares it with what the device
-delivered. For a long tape this takes several minutes.
+Press **Stop**, or let the timer or the end-of-tape detector stop it. Capture finishes the
+file, then reads the entire master back in the background and compares it with what the
+device delivered. For a long tape this takes several minutes. You can start the next tape
+while it runs.
 
-You cannot close Capture while a recording or its check is running; it asks you to stop and
-wait first.
+You cannot close Capture while it is recording; it asks you to stop and wait for the file to
+be finished first. If you close it during a check, the check starts again the next time you
+open Capture.
 
 ## The result
 

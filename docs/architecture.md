@@ -2,7 +2,7 @@
 
 Status: Milestone 1 (engineering foundation, v0.2) is complete in the cloud; see
 [milestone-1-status.md](milestone-1-status.md) for what was verified where. This document
-describes the foundation on `main`. Later milestones document their own packages in `docs/`.
+describes that foundation. Each later area has its own page in `docs/`.
 
 ## Layout
 
@@ -16,8 +16,9 @@ src/capture/
         preview_check.py      synthetic signal, FFmpeg capability check, preview transport checks
         hardware_capture.py   recorder, growing-master observer, input audit, validation, CLI
     ui/                 Qt (PySide6) window
-        main_window.py        Record and Library tabs, theme, main()
+        main_window.py        the window, the Record tab, theme, main()
         conversion_tab.py     Convert tab: profiles, restoration, previews, queue
+        library_tab.py, edit_tab.py, queue_tab.py, calibrate_tab.py    the other tabs
     settings/           paths, the settings store (store.py) and `capture settings`;
                         see docs/settings-and-setup.md
     firstrun/           first-run setup checks and `capture setup-check`
@@ -25,23 +26,28 @@ src/capture/
     events/             quality events and the timeline model (format shared with the live detectors)
     calibration/        field order, audio sync, device profiles, end-of-tape monitor, master scans;
                         see docs/calibration.md
-    devices/ recording/ verification/ recovery/ conversion/ restoration/
-    library/ archive/   homes for the later milestones; empty packages until then
+    recording/          recording lifecycle and the guard that watches a running recording
+    reliability/        device handling, disk space, signal events, health, background jobs;
+    recovery/ verification/   interrupted recordings and the post-capture check; see docs/reliability.md
+    archive/ provenance/      checksums, verified backups, capture history; see docs/archival-integrity.md
+    conversion/ restoration/  viewing copies and clean-up; see docs/restoration-and-export.md
+    library/ editing/ workflow/ notifications/    see docs/tape-library-and-editing.md
+    diagnostics/        logs, crash reports, version details and the diagnostic export
     resources/          icons used by the window
 examples/               thin launchers kept so the earlier commands still work
 tests/
     unit/               fast, no FFmpeg needed
     integration/        run FFmpeg on generated input (skipped when FFmpeg is absent)
     gui/                offscreen Qt tests
-    recovery/           interrupted-session and fault-injection tests
+    reliability/        interrupted recordings and fault injection
+    calibration/        field order, audio sync, profiles, end of tape
     hardware/           marked `hardware`; PENDING unless run with --hardware
-    fixtures/
 ```
 
 ## Rules that the layout enforces
 
 1. **The engine is preserved.** `engine/preview_check.py` and `engine/hardware_capture.py`
-   are the scripts that produced the hardware evidence in the README. They were moved, not
+   are the scripts that produced the evidence in [hardware-verification.md](hardware-verification.md). They were moved, not
    rewritten: the only edits are import paths and the icon path. Lint and format rules do
    not reformat them (see the per-file settings in `pyproject.toml`). Changes to them need a
    documented reason and a regression test first.
@@ -49,8 +55,8 @@ tests/
    `engine`, `metadata`, `settings` and the feature packages never import `ui` or PySide6
    at module import time, so they can be used and tested without a display.
    (`engine` opens its small verification window lazily, inside functions.)
-3. **Standard library first.** The package has no mandatory Python dependencies. PySide6 is
-   needed only for the window. FFmpeg, ffprobe, `stdbuf`, `v4l2-ctl` and `arecord` are
+3. **Standard library first.** NumPy is the only mandatory Python dependency, used for picture
+   and sound measurements. PySide6 is needed only for the window. FFmpeg, ffprobe, `stdbuf`, `v4l2-ctl` and `arecord` are
    system tools, checked at start-up by `capture check-ffmpeg` and the recorder's preflight.
 4. **Masters are never overwritten.** Every FFmpeg command that writes a file uses `-n`, and
    a session folder must be new (`mkdir(exist_ok=False)`).

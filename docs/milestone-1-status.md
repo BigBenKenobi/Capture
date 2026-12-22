@@ -3,7 +3,7 @@
 Updated 22 December 2026. Each item says what exists and how it was verified.
 "Cloud" means the automated Fedora 45 CI run (FFmpeg 9.0.3, PySide6 6.12.1, offscreen Qt).
 Nothing on this page is hardware or VHS verification; those remain on the checklist in the
-README and are reported as PENDING by the test suite.
+[hardware checklist](hardware-verification.md) and are reported as PENDING by the test suite.
 
 ## 1.1 Package architecture
 
@@ -41,7 +41,7 @@ README and are reported as PENDING by the test suite.
 All fifteen workflows have offscreen tests; see the table in `docs/architecture.md`.
 Recording tests use the built-in test signal, so they verify the window and the recording
 path on generated input only. **Pending on hardware:** Stop button and window close with the
-USB-Live2 (README checklist).
+USB-Live2 (checklist in `docs/hardware-verification.md`).
 
 ## 1.4 Logging and diagnostics
 

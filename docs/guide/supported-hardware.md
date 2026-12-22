@@ -38,8 +38,8 @@ the setup check explains this. Recording does not need it.
 | Evidence | What it covers | Status |
 |---|---|---|
 | Automated tests | The whole recording, checking, recovery, backup, editing and conversion path with generated signals | Passing on every change |
-| Hardware tests with the USB-Live2 | 60-second and 30-minute PAL captures from a PlayStation 2; stopping from the command line; preview recovery | Done |
-| Hardware tests still to do | Stop button and refusing to close while recording, USB removal, lead removal, three-hour and four-hour recordings, suspend prevention | Pending |
+| Hardware tests with the USB-Live2 | 60-second and 30-minute PAL captures from a PlayStation 2; stopping from the command line and in the app; refusing to close while recording; the timer; unplugging the USB-Live2; removing the video lead | Done |
+| Hardware tests still to do | Silence warning, continuing a tape after a restart, checking after a crash, three-hour and four-hour recordings, suspend prevention | Pending |
 | Real VHS tapes | Field order, audio sync, tracking noise, blank sections, end of tape, a full-length tape | Pending |
 
 Until the pending rows are done, treat Capture as **not yet proven for irreplaceable tapes**

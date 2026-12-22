@@ -23,17 +23,27 @@ the tape, and back up.
 - [ ] At least one complete full-length tape captured and reviewed.
 - [ ] Restoration presets tuned on real footage.
 
+## Tested on the workstation with the USB-Live2
+
+Passed on 22 December 2026, with a PlayStation 2 as the source and Capture run from a copy
+of the repository:
+
+- [x] Stop button and recording timer, in the app.
+- [x] Trying to close the window during a recording: the app refuses and keeps recording.
+- [x] The device list and the **Test** button: working, unplugged, and in use by another program.
+- [x] Unplugging the USB-Live2 during a recording, and continuing the tape as a new part.
+- [x] Removing and reconnecting the composite lead.
+- [x] The setup check's test recording from the USB-Live2.
+
 ## Still to be tested on the workstation with the USB-Live2
 
-- [ ] Stop button during a recording, in the app.
-- [ ] Trying to close the window during a recording: the app should refuse and keep recording.
-- [ ] Unplugging the USB-Live2 during a recording.
-- [ ] Removing and reconnecting the composite lead; an audio interruption.
+- [ ] The silence warning when the audio leads come out, since its fix.
+- [ ] Continuing an interrupted tape after closing and reopening Capture.
+- [ ] Checking a recording that a crash cut short, and the **Recover** button.
 - [ ] Three-hour and four-hour continuous recordings, with memory use watched.
 - [ ] Recording while a check or a conversion runs.
 - [ ] Sleep prevention on the real desktop.
 - [ ] Installing the RPM on the real machine and starting Capture from the application list.
-- [ ] The first-run test recording from the USB-Live2.
 - [ ] Desktop notifications.
 - [ ] Backup of a multi-hour recording to an external drive.
 
@@ -48,9 +58,6 @@ the tape, and back up.
 
 - **No reminder to re-check stored recordings yet.** Use **Check files** in the Library from
   time to time. Archival checksums are always written; there is no setting to turn them off.
-- **Background checks, the device picker, the device test and continuing a tape as a new part**
-  are in the app but have only been tested with generated picture and sound, not yet on the
-  USB-Live2.
 - **No live audio monitoring** through the computer's speakers while recording. Watch the
   sound meters instead.
 - **Screen readers.** Controls are named for screen readers and everything can be reached
@@ -62,8 +69,8 @@ the tape, and back up.
 
 ## Distribution
 
-- Capture is installed from a downloaded RPM. Automatic updates through COPR are not set up
-  yet.
+- There is no packaged release yet: Capture is built from this repository. Automatic updates
+  through COPR are not set up yet.
 - No Flatpak.
 - Fedora's own FFmpeg makes H.264 copies with OpenH264 (larger files than x264) and cannot make
   H.265 copies. RPM Fusion's `libavcodec-freeworld` (or its full `ffmpeg`) adds x264 and x265.

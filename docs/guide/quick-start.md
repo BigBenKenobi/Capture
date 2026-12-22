@@ -5,11 +5,16 @@ deck, camcorder or similar) with composite video and stereo audio outputs.
 
 ## 1. Install
 
-Download the latest `capture-vhs-…noarch.rpm` from the project's
-[releases page](https://github.com/BigBenKenobi/Capture/releases), then in a terminal:
+There is no packaged release to download yet. Until there is, build the Fedora package
+yourself. In a terminal:
 
 ```
-sudo dnf install ./capture-vhs-*.noarch.rpm
+sudo dnf install git rpm-build python3-devel python3-pip python3-setuptools python3-wheel \
+                 python3-numpy desktop-file-utils appstream
+git clone https://github.com/BigBenKenobi/Capture.git
+cd Capture
+packaging/build-rpm.sh
+sudo dnf install dist/rpm/capture-vhs-*.noarch.rpm
 ```
 
 `dnf` installs everything else Capture needs. Capture then appears in the application list.
@@ -41,7 +46,8 @@ On the **Record** tab:
 4. Press **Stop** when the tape ends, or choose a time under **Stop after** beforehand.
 
 When the recording stops, Capture reads the whole master back and compares it with what the
-device delivered. Wait for the result before closing the app. A long tape takes a while.
+device delivered. A long tape takes a while. You can start the next tape meanwhile, and if
+you close the app the check starts again the next time you open it.
 
 A lossless recording needs about **12 GB per hour**. Capture warns you before you start if
 the disk is too small for the time you chose.

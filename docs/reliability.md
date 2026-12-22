@@ -4,7 +4,8 @@ This page covers what protects a recording when something goes wrong: what is bu
 was tested, and what is still pending. Three levels of evidence are kept apart throughout:
 
 - **Synthetic**: automated tests with generated picture and sound. Run in CI. No capture hardware.
-- **Hardware**: on the Fedora workstation with the USB-Live2. **Pending for everything on this page.**
+- **Hardware**: on the Fedora workstation with the USB-Live2. **Mostly pending**; the list at the end says
+  what has passed, all with a PlayStation 2 as the source.
 - **Real VHS**: with a deck and tapes. Pending.
 
 A synthetic pass is not hardware verification.
@@ -349,12 +350,13 @@ metadata belongs to the GUI tests.
 
 ## Hardware verification still to do (2.12)
 
-All pending; none can be claimed from the tests above.
+None of these can be claimed from the tests above. Ticked items passed on 2026-12-22 with the
+USB-Live2 and a PlayStation 2.
 
-- [ ] Stop button during recording
-- [ ] Window close during recording: the app refuses to close, shows "Stop the recording and wait for
+- [x] Stop button during recording
+- [x] Window close during recording: the app refuses to close, shows "Stop the recording and wait for
       the file to be finished before closing." with OK, and the recording carries on undisturbed
-- [ ] Recording timer completion
+- [x] Recording timer completion
 - [x] USB disconnection, 2026-12-22 on the USB-Live2: 18 s kept, file finalised, marked interrupted, disconnection event saved. FFmpeg's lines were `ioctl(VIDIOC_DQBUF): No such device`, an ALSA xrun, then `ALSA read error: No such device`, which the classifier recognises.
 - [ ] Composite lead removal and reconnection (also: tune blank and blue thresholds)
 - [ ] Audio interruption
@@ -367,9 +369,10 @@ All pending; none can be claimed from the tests above.
 - [ ] Real disk-full run on the workstation (small test partition)
 - [ ] Audio leads out for 15 s: "The sound is silent" appears, and the meters fall (offset removal)
 - [x] Composite lead out and back: the check ends as signal loss with the right times (re-run on the 2026-12-22 recording; the on-screen wording has not been looked at on the hardware)
-- [ ] Device row: the USB-Live2 is listed with its own sound card (and a webcam, if present, is not picked)
-- [ ] Test button on the USB-Live2: working, unplugged, and while another program holds the device
-- [ ] Continue as a new part after a real USB disconnection
+- [x] Device row: the USB-Live2 is listed with its own sound card (and a webcam, if present, is not picked)
+- [x] Test button on the USB-Live2: working, unplugged, and while another program holds the device
+- [x] Continue as a new part after a real USB disconnection, without closing the app
+- [ ] Continue as a new part after closing and reopening the app
 - [ ] "Keep the screen on" option really stops blanking and locking on the Fedora desktop
 
 - [ ] Kill Capture while recording, reopen it: the finished master is checked and shown as interrupted, with the reason
