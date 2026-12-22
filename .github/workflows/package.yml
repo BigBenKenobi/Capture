@@ -45,9 +45,9 @@ jobs:
           if ! diff dist/rpm/SHA256SUMS dist/rpm-again/SHA256SUMS; then
             echo "::error::Two builds of the same commit differ."
             for package in dist/rpm/*.rpm; do
-              rpm -qp --dump "$package" > first.txt
-              rpm -qp --dump "dist/rpm-again/$(basename "$package")" > second.txt
-              diff first.txt second.txt || true
+              rpm -qp --xml "$package" > first.xml
+              rpm -qp --xml "dist/rpm-again/$(basename "$package")" > second.xml
+              diff first.xml second.xml | head -80 || true
             done
             exit 1
           fi
