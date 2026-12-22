@@ -16,6 +16,12 @@ development plan (v0.2 engineering foundation, v0.3 reliable recording, and so o
 - `hardware` and `vhs` test markers. Those tests are reported as PENDING unless run with
   `--hardware` / `--vhs`.
 - `docs/architecture.md`.
+- Restoration and export engine (`capture.restoration`, `capture.conversion`): versioned
+  conversion recipes, eight export profiles, single/double-rate deinterlacing with optional
+  QTGMC, picture and sound restoration filters, colour and aspect handling, a persistent
+  conversion queue, output validation, conversion records and history, and
+  `python -m capture.conversion.cli`. See `docs/restoration-and-export.md`. Not yet wired
+  into the Convert tab.
 - Versioned metadata: `schema_version` in `session.json`, `tape.json`, `report.json` and
   conversion recipes, with in-memory migrations that never rewrite a file just to open it.
 - Atomic, fsynced metadata writes (`capture.metadata.atomic`).
