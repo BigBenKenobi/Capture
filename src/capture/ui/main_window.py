@@ -23,6 +23,7 @@ import subprocess
 import sys
 import threading
 import time
+from types import SimpleNamespace
 
 from PySide6.QtCore import QObject, QSettings, Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import QColor, QDesktopServices, QIcon, QImage, QPainter, QPixmap
@@ -44,6 +45,7 @@ from ..recording.guard import RecordingGuard
 from ..recovery import RecoveryRefused, recover_session, scan_library
 from ..reliability import device as device_guard
 from ..reliability import disk as disk_guard
+from ..reliability.workload import PauseSwitch, WorkloadGovernor
 from ..settings.paths import default_capture_root
 from ..notifications import Event, NotificationSettings, Notifier, RecordingWatch, default_backends
 from ..settings.store import SettingsStore
@@ -1174,6 +1176,14 @@ class MainWindow(QMainWindow):
         tabs.addTab(self.record, "Record")
         self.convert = ConvertTab(self.settings, lambda: self.record.root)
         self.record.recorded.connect(self.convert.recorded)
+        # Conversions give way to a recording that shows strain, and carry on when it is steady again.
+        self.conversion_governor = WorkloadGovernor()
+        self.conversion_switch = PauseSwitch(SimpleNamespace(
+            running=self.convert.running, pause=self.convert.pause_for_recording,
+            resume=self.convert.resume_after_recording))
+        self.workload_timer = QTimer(self, interval=1000)
+        self.workload_timer.timeout.connect(self.govern_conversions)
+        self.workload_timer.start()
         tabs.addTab(self.convert, "Convert")
         self.library = LibraryTab(self.record)
         self.record.saved.connect(lambda *_: self.library.refresh())  # listed while its check runs
@@ -1325,6 +1335,19 @@ class MainWindow(QMainWindow):
         if item:
             self.convert.set_source(Path(item.data(Qt.ItemDataRole.UserRole)) / "master.mkv")
             tabs.setCurrentWidget(self.convert)
+
+    def govern_conversions(self):
+        """Pause the conversion queue while a recording is under strain; resume what was paused here."""
+        recording = self.record.state in ("starting", "recording", "stopping")
+        decision = self.conversion_governor.decide(
+            time.monotonic(), recording, self.record.last_health if recording else None)
+        change = self.conversion_switch.apply(decision)
+        if change == "paused":
+            log.warning("Conversions paused to protect the recording: %s", "; ".join(decision.reasons))
+            self.convert.queue_status.setText(
+                "Paused to protect the recording: " + "; ".join(decision.reasons) + ".")
+        elif change == "resumed":
+            log.info("Conversions resumed: the recording is steady again")
 
     def closeEvent(self, event):
         if self.convert.busy() and QMessageBox.question(

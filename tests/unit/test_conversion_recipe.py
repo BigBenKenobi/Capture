@@ -3,10 +3,12 @@
 import json
 from dataclasses import replace
 from fractions import Fraction
+from pathlib import Path
 
 import pytest
 
-from capture.conversion.capabilities import Capabilities
+from capture.conversion import capabilities
+from capture.conversion.capabilities import Capabilities, Tools
 from capture.conversion.colour import BT601_625, BT709, STANDARDS, ColourTags, output_geometry
 from capture.conversion.profiles import PROFILES, matching_profile, recipe_for
 from capture.conversion.recipe import AudioOutput, Recipe, RecipeError, SourceInfo, VideoOutput
@@ -226,3 +228,39 @@ def test_h265_has_no_stand_in_and_the_message_says_how_to_get_it():
     (issue,) = encoder_issues(recipe)
     assert "H.265" in issue and "RPM Fusion" in issue
     assert "H.264 (OpenH264)" in issue and "AV1 (SVT-AV1)" in issue
+
+
+def test_ffmpeg_is_asked_once_and_again_only_when_it_changes(tmp_path, monkeypatch):
+    programs = []
+    for name in ("ffmpeg", "ffprobe"):
+        program = tmp_path / name
+        program.write_text("#!/bin/sh\n")
+        program.chmod(0o755)
+        programs.append(str(program))
+    tools = Tools(*programs)
+    calls = []
+
+    def run(command):
+        calls.append(command[-1])
+        if broken:
+            raise OSError("cannot run")
+        return {"-version": "ffmpeg version 9.0.3\n", "-encoders": " V....D ffv1  FFV1\n", "-filters": ""}[command[-1]]
+
+    broken = False
+    monkeypatch.setattr(capabilities, "_run", run)
+    capabilities.forget()
+    first = capabilities.detect(tools)
+    assert first.encoders == {"ffv1"} and len(calls) == 3
+    assert capabilities.detect(tools) is first and len(calls) == 3
+    # A replaced program is asked again; so is an explicit refresh.
+    Path(programs[0]).write_text("#!/bin/sh\n# upgraded\n")
+    capabilities.detect(tools)
+    assert len(calls) == 6
+    capabilities.detect(tools, refresh=True)
+    assert len(calls) == 9
+    # A failure is reported but never remembered.
+    broken = True
+    assert capabilities.detect(tools, refresh=True).error
+    broken = False
+    assert capabilities.detect(tools).encoders == {"ffv1"}
+    capabilities.forget()

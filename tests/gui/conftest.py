@@ -26,6 +26,21 @@ def qapp():
     yield app
 
 
+@pytest.fixture(autouse=True)
+def _delete_finished_widgets(qapp):
+    """Really destroy what a test handed to ``deleteLater()``.
+
+    ``processEvents()`` does not run deferred deletions, so without this every window a test
+    built stayed alive for the whole run, and each later ``setStyleSheet`` had to restyle all
+    of them: window setup grew from under a second to twenty by the end of the suite.
+    """
+    from PySide6.QtCore import QCoreApplication, QEvent
+
+    yield
+    QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+    qapp.processEvents()
+
+
 @pytest.fixture
 def settings(tmp_path):
     """Private settings for one test; never the user's real settings."""
@@ -83,6 +98,11 @@ def make_window(qapp, settings, tmp_path, monkeypatch):
         if recorder is not None:  # a test failed mid-recording: stop cleanly before tearing down
             recorder.stop.request("test teardown")
             recorder.thread.join(timeout=60)
+        # After a failure mid-recording the window still believes it is recording, and closing
+        # it would open a modal "Recording in progress" box that nothing can answer: say so and move on.
+        if window.record.state != "idle":
+            print(f"teardown: the Record tab was left in state {window.record.state!r}")
+            window.record.state = "idle"
         window.record.shutdown()
         window.convert.shutdown()
         if window.crash_dialog is not None:

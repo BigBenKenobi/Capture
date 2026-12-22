@@ -270,3 +270,43 @@ def test_next_tape_can_be_recorded_while_the_last_one_is_being_checked(make_wind
     assert (reliability["health"]["missing_frames"], reliability["proven_events"]) == (0, 0)
     assert "Saved and checked" in record.result.text()  # the result area belongs to the newest tape
     assert window.library.list.count() == 2
+
+
+@needs_engine
+def test_recording_stays_clean_while_a_conversion_runs_beside_it(make_window, wait_until, tmp_path):
+    """Load test: a lossless conversion of another tape runs while the test signal is recorded."""
+    import subprocess
+
+    other = tmp_path / "captures" / "older-tape"
+    other.mkdir(parents=True)
+    subprocess.run(
+        ["ffmpeg", "-v", "error", "-nostdin", "-f", "lavfi", "-i", "testsrc2=size=720x576:rate=25:duration=40"]
+        + ["-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000:duration=40", "-ac", "2"]
+        + ["-c:v", "ffv1", "-level", "3", "-pix_fmt", "yuv422p", "-c:a", "pcm_s16le", str(other / "master.mkv")],
+        check=True,
+        timeout=180,
+    )
+    (other / "tape.json").write_text(json.dumps({"schema_version": 1, "tape": "Older tape"}))
+    window = make_window("synthetic")
+    convert = window.convert
+    for _ in range(2):  # the profile and field order are applied again once the source is known
+        convert.profile.setCurrentIndex(convert.profile.findData("restored-hq"))
+        convert.field.setCurrentIndex(convert.field.findData("tff"))
+        convert.set_source(other / "master.mkv")
+    convert.profile.setCurrentIndex(convert.profile.findData("restored-hq"))
+    convert.field.setCurrentIndex(convert.field.findData("tff"))
+    convert.add_current()
+    assert len(convert.jobs) == 1, convert.queue_status.text()
+    convert.start.click()
+    wait_until(lambda: convert.jobs[0].state == "running", 60, "the conversion to start")
+
+    record = start_recording(window, wait_until, "Beside a conversion", seconds=8)
+    wait_for_result(record, wait_until, 240)
+    session = load_session(record.output)
+    assert (session.state.recording, session.state.integrity) == (RecordingState.COMPLETE, IntegrityState.PASSED)
+    reliability = session.report["reliability"]
+    assert (reliability["health"]["missing_frames"], reliability["proven_events"]) == (0, 0)
+
+    # The conversion may have been paused to protect the recording; either way it finishes afterwards.
+    wait_until(lambda: convert.jobs[0].state not in ("waiting", "running"), 300, "the conversion to finish")
+    assert convert.jobs[0].state == "done", (convert.jobs[0].state, convert.jobs[0].error)

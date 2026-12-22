@@ -102,3 +102,34 @@ class WorkloadGovernor:
                 return Decision(0, True, ("waiting for the recording to stay steady",))
             self._paused = False
         return Decision(policy.max_jobs_recording, False)
+
+
+class PauseSwitch:
+    """Apply the governor's pause decisions to work that someone else may also pause.
+
+    ``target`` needs ``running()``, ``pause()`` and ``resume()``. Work is only
+    resumed here if it was paused here: a queue the operator paused by hand, or
+    never started, is left alone.
+    """
+
+    def __init__(self, target):
+        self.target = target
+        self.paused_here = False
+        self.reasons = ()
+
+    def apply(self, decision):
+        """Follow ``decision`` (a :class:`Decision`). Returns ``"paused"``, ``"resumed"`` or ``None``."""
+        if decision.pause:
+            self.reasons = tuple(decision.reasons)
+            if self.target.running():
+                self.target.pause()
+                self.paused_here = True
+                return "paused"
+            return None
+        if self.paused_here:
+            self.paused_here = False
+            self.reasons = ()
+            if not self.target.running():
+                self.target.resume()
+                return "resumed"
+        return None
