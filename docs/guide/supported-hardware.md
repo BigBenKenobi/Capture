@@ -30,7 +30,7 @@ sound at 48 kHz, and Capture records exactly that.
 | Disk type | A local SSD or hard drive. Recording directly to a network drive is not recommended |
 | USB | A port on the computer itself, not an unpowered hub |
 
-For H.264 and H.265 viewing copies you need RPM Fusion's `libavcodec-freeworld` (or its full `ffmpeg`);
+For H.265 viewing copies, and smaller H.264 ones, you need RPM Fusion's `libavcodec-freeworld` (or its full `ffmpeg`);
 the setup check explains this. Recording does not need it.
 
 ## How far the testing has gone

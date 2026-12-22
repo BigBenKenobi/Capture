@@ -68,7 +68,8 @@ Two FFmpeg builds matter on Fedora:
 - **`ffmpeg-free`** (Fedora). Built without patent-encumbered encoders; Fedora tags the
   package `GPL-3.0-or-later` (checked in the Package workflow on 22 December 2026). It has
   everything recording needs (FFV1, PCM, Matroska). It has no x264 or x265 encoder, so the
-  Convert tab's H.264 and H.265 presets are unavailable; first-run setup explains this.
+  Convert tab's H.264 presets use OpenH264 and its H.265 presets are unavailable; first-run
+  setup explains this.
 - **`libavcodec-freeworld`** or **`ffmpeg`** (RPM Fusion). Built with GPL parts, including
   x264 and x265. The person installs either by choice. Capture works with either and the RPM requires only "something that
   provides `/usr/bin/ffmpeg`".

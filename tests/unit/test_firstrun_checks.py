@@ -243,6 +243,14 @@ def test_a_printed_mismatch_warning_is_never_read_as_a_missing_format(computer):
     assert result.status == WARNING and "libavcodec-freeworld" in result.action
 
 
+def test_stock_fedora_with_openh264_can_make_h264_copies(computer):
+    computer.encoders = FREE_ENCODERS + " V....D libopenh264          OpenH264 H.264 (codec h264)\n"
+    result = checks.check_conversion_encoders(computer.env())
+    assert result.status == OK and "libopenh264" in result.data["video"]
+    assert "OpenH264" in result.summary and "H.265 is not available" in result.summary
+    assert result.action.startswith("Optional") and "libavcodec-freeworld" in result.action
+
+
 # ------------------------------------------------------------------ devices
 
 

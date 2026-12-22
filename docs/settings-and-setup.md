@@ -68,7 +68,7 @@ says what to do about each thing that is not. It only looks; it changes nothing.
 | Required programs (FFmpeg, ffprobe, v4l2-ctl, arecord, stdbuf) | Problem, with the `dnf install` line |
 | FFmpeg version (7.1 or newer) | Problem; a build with no release number is checked by features instead |
 | FFmpeg recording features (FFV1, PCM, Matroska and every option the recorder uses) | Problem, listing what is missing |
-| Viewing-copy formats (H.264, H.265, AV1 encoders, conversion filters) | Warning only: recording still works; explains `ffmpeg-free` and RPM Fusion |
+| Viewing-copy formats (H.264, H.265, AV1 encoders, conversion filters) | Never a problem: recording still works. Ready with x264/x265 or with OpenH264; a note when no H.264 encoder is found; explains `ffmpeg-free` and RPM Fusion |
 | Video capture device found, and permission to use it | Pending when not plugged in; problem when not permitted, with the fix |
 | Audio capture device found, and permission to use it | The same |
 | Recording folder can be written to | Problem; proven by writing and removing a temporary file |
