@@ -1,39 +1,11 @@
 """Window start-up, the Diagnostics menu, technical details and crash reporting."""
 
-import logging
 import zipfile
 
-import pytest
 from PySide6.QtWidgets import QApplication, QMessageBox
 
 from capture.diagnostics import logs
 from capture.ui import main_window
-
-
-@pytest.fixture
-def window(qapp, settings, tmp_path, monkeypatch):
-    monkeypatch.setenv("CAPTURE_STATE_DIR", str(tmp_path / "state"))
-    # No capture hardware here: the Record tab must settle into its "not found" state.
-    monkeypatch.setattr(main_window, "find_devices", lambda: (None, None))
-    qapp.setStyleSheet(main_window.theme())
-    logs.configure_logging()
-    win = main_window.MainWindow(settings)
-    logs.install_exception_hooks(win.crash_notifier.crashed.emit)
-    win.show()
-    qapp.processEvents()
-    yield win
-    win.record.shutdown()
-    win.convert.shutdown()
-    if win.crash_dialog is not None:
-        win.crash_dialog.close()
-    win.close()
-    win.deleteLater()
-    logs.remove_exception_hooks()
-    logger = logging.getLogger(logs.LOGGER)
-    for handler in list(logger.handlers):
-        logger.removeHandler(handler)
-        handler.close()
-    qapp.processEvents()
 
 
 def test_application_starts_with_its_tabs_and_no_device(window, qapp, tmp_path):
