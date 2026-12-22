@@ -1,0 +1,37 @@
+# Changelog
+
+All notable changes to Capture are recorded here. Versions follow the roadmap in the
+development plan (v0.2 engineering foundation, v0.3 reliable recording, and so on).
+
+## Unreleased (0.2.0)
+
+### Added
+- Installable Python package `capture` (`pyproject.toml`, `src/` layout) with the version in
+  `capture.__version__`.
+- `capture` launch command: the desktop app by default, plus `capture record`,
+  `capture preview-check`, `capture check-ffmpeg` and `capture --version`.
+- GitHub Actions CI in a Fedora 45 container: FFmpeg feature validation, the full test suite
+  with offscreen Qt, the synthetic preview verification, ruff lint and format checks, and
+  incremental mypy. Logs and diagnostics are kept as artifacts when a run fails.
+- `hardware` and `vhs` test markers. Those tests are reported as PENDING unless run with
+  `--hardware` / `--vhs`.
+- `docs/architecture.md`.
+
+### Changed
+- The scripts in `examples/` moved into the package unchanged in behaviour:
+  `capture.engine.preview_check`, `capture.engine.hardware_capture`,
+  `capture.ui.main_window` and `capture.ui.convert_tab`. The files in `examples/` are now
+  thin launchers, so every existing command keeps working.
+- Tests moved to `tests/unit/` and `tests/integration/` and run under pytest.
+- An installed copy records to `~/Videos/Capture` by default. A source checkout keeps using
+  `<checkout>/captures`, so existing sessions stay visible. A folder chosen in the app is
+  remembered as before.
+
+## 0.1.0 (baseline, commit ae43552)
+
+- Lossless FFV1 + PCM Matroska capture from a PAL USB-Live2 with input-versus-decoded
+  content auditing, timestamp verification and audio clock monitoring.
+- Desktop app with Record, Convert and Library tabs.
+- 47 regression tests. Hardware evidence: 60-second and 30-minute PS2 captures and the
+  command-line shutdown cases (20 December 2026). Field order and physical audio sync on a
+  real tape are still pending.

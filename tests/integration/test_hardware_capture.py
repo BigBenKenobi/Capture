@@ -15,10 +15,10 @@ import time
 import unittest
 from unittest.mock import Mock, patch
 
-from examples import hardware_capture as hardware
+from capture.engine import hardware_capture as hardware
 
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[2]
 SCRIPT = ROOT / "examples" / "hardware_capture.py"
 HAS_TOOLS = all(shutil.which(tool) for tool in ("ffmpeg", "ffprobe", "stdbuf"))
 
