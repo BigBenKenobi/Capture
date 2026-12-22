@@ -187,3 +187,42 @@ def test_unchecked_recordings_are_queued_at_startup_and_a_failed_check_never_rea
     assert json.loads((session / "tape.json").read_text())["checks"] == "inconclusive"
     assert "could not be checked" in tab.checks_label.text()
     assert faults.sha256(session / "master.mkv") == before
+
+
+# ---- conversions give way to a recording under strain
+
+
+def test_conversions_pause_while_a_recording_is_under_strain_and_resume_after(make_window):
+    window = make_window()
+    window.workload_timer.stop()  # driven by hand below
+    window.conversion_governor.policy = type(window.conversion_governor.policy)(load_per_cpu_limit=1e9, resume_after=0)
+    state = {"running": True}
+    calls = []
+    switch = window.conversion_switch.target
+    switch.running = lambda: state["running"]
+    switch.pause = lambda: (calls.append("pause"), state.update(running=False))
+    switch.resume = lambda: (calls.append("resume"), state.update(running=True))
+    record = window.record
+
+    window.govern_conversions()  # nothing is recording
+    assert calls == []
+    record.state, record.last_health = "recording", {"seconds_since_last_write": 0.1}
+    window.govern_conversions()  # a healthy recording: conversions carry on
+    assert calls == []
+    record.last_health = {"seconds_since_last_write": 5.0}
+    window.govern_conversions()
+    assert calls == ["pause"]
+    assert "Paused to protect the recording" in window.convert.queue_status.text()
+    record.last_health = {"seconds_since_last_write": 0.1}
+    window.govern_conversions()
+    window.govern_conversions()
+    assert calls == ["pause", "resume"]
+    record.state = "idle"
+
+
+def test_the_real_convert_tab_is_frozen_and_released_by_the_same_calls(make_window):
+    convert = make_window().convert
+    convert.pause_for_recording()  # nothing running: harmless
+    convert.resume_after_recording()
+    assert not convert.running()
+    assert not convert.jobs_queue.paused  # a queue that was never started is not marked paused or started

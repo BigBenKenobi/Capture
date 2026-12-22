@@ -64,6 +64,7 @@ Work for v0.3 and later goes here.
     hardware identity), a "Test" button that reads from the device without recording, an
     option to keep the screen on, and "Continue this tape as a new part" after an
     interrupted recording.
+  - Conversions pause by themselves while a recording shows strain and carry on afterwards.
   - Failure-injection tests for all twelve scenarios in the plan. Hardware checks are pending.
 
 - Calibration tools (`capture.calibration`, Milestone 3), usable from

@@ -970,6 +970,12 @@ class ConvertTab(QWidget):
             self.worker.pause()
             self.refresh_queue()
 
+    def resume_after_recording(self) -> None:
+        """Carry on with conversions that were frozen to protect a recording."""
+        if self.worker.started and self.jobs_queue.paused:
+            self.worker.resume()
+            self.refresh_queue()
+
     @staticmethod
     def _duration(seconds: float) -> str:
         seconds = int(seconds)
