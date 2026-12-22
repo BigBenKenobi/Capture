@@ -223,7 +223,13 @@ signal events and device connection.
   settings into FFmpeg's null output (no file is written), and reports how many pictures arrived or what
   went wrong (not connected, in use, no permission, too few pictures, no sound card). It proves the device
   opens and delivers frames now; it says nothing about picture quality or a tape.
-- **Continue this tape as a new part**: offered after an interrupted recording. The new session is named
+- **Continue this tape as a new part**: offered after an interrupted recording, and again after the app has
+  been closed and reopened: if the newest recording in the folder was interrupted and has no later part,
+  the Record tab says so when it opens, with the reason, and shows "Continue “<tape>” as a new part". Any
+  interrupted recording can also be chosen in the Library with **Continue tape…**, which takes it to the
+  Record tab. A finished file needs no recovery, so no Recover button is shown for it; that is correct.
+  When a recording ends by itself the result now starts with the reason in plain words ("Recording stopped:
+  The capture device stopped responding or was unplugged"). The new session is named
   `<first session> part N` and both get a small `part.json` linking them. The interrupted recording, its
   master and its evidence are not changed.
 
@@ -327,7 +333,7 @@ All pending; none can be claimed from the tests above.
 - [ ] Window close during recording: the app refuses to close, shows "Stop the recording and wait for
       the file to be finished before closing." with OK, and the recording carries on undisturbed
 - [ ] Recording timer completion
-- [ ] USB disconnection (also: capture the exact FFmpeg log lines)
+- [x] USB disconnection, 2026-12-22 on the USB-Live2: 18 s kept, file finalised, marked interrupted, disconnection event saved. FFmpeg's lines were `ioctl(VIDIOC_DQBUF): No such device`, an ALSA xrun, then `ALSA read error: No such device`, which the classifier recognises.
 - [ ] Composite lead removal and reconnection (also: tune blank and blue thresholds)
 - [ ] Audio interruption
 - [ ] Three-hour continuous PS2 capture

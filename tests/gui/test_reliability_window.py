@@ -301,3 +301,122 @@ def test_signal_loss_is_shown_as_its_own_outcome_with_the_times_and_never_as_a_p
     )  # the list shows the signal problem
     assert json.loads((session / "tape.json").read_text())["checks"] == "signal_loss"
     assert announced == [True]  # the master itself is verified, so later steps may use it
+
+
+# ---- continuing an interrupted tape after the app was closed and opened again
+
+
+def interrupted_session(folder, tape="Wedding 1994", cause=True):
+    """A finished, interrupted recording as left by an unplugged capture device, with the app since closed."""
+    import json
+
+    session = faults.complete_session(folder)
+    report = json.loads((session / "report.json").read_text())
+    report["errors"] = ["Capture exited unexpectedly with status 0"]
+    report["clean_exit"] = False
+    if cause:
+        report["reliability"] = {
+            "failure_causes": [
+                {"kind": "device_disconnected", "message": "The capture device stopped responding or was unplugged."}
+            ]
+        }
+    (session / "report.json").write_text(json.dumps(report))
+    (session / "tape.json").write_text(json.dumps({"schema_version": 1, "tape": tape, "checks": "fail"}))
+    assert load_session(session).state.recording is RecordingState.INTERRUPTED  # derived from the report
+    return session
+
+
+@pytest.mark.ffmpeg
+@pytest.mark.skipif(not shutil.which("ffmpeg"), reason="FFmpeg is required")
+def test_after_a_restart_the_interrupted_tape_is_offered_for_continuation_and_linked(make_tab, monkeypatch, tmp_path):
+    import json
+
+    first = interrupted_session(tmp_path / "captures" / "wedding-1994")
+    before = faults.sha256(first / "master.mkv")
+    started = []
+    monkeypatch.setattr(main_window, "Recorder", lambda args, bridge: started.append(args) or object())
+    record = make_tab([LIVE2])  # the app is opened again
+    record.find_interrupted()
+
+    assert record.recover_button.isHidden()  # the file was finished properly: nothing to recover
+    assert not record.continue_button.isHidden()
+    assert record.continue_button.text() == "Continue “Wedding 1994” as a new part"
+    assert "was interrupted" in record.result.text()
+    assert "stopped responding or was unplugged" in record.result.text()  # why, in plain words
+    assert record.tape.text() == "Wedding 1994"
+
+    record.continue_button.click()
+    assert len(started) == 1 and started[0].continues == "wedding-1994"
+    assert started[0].output.name == "wedding-1994 part 2"
+    assert json.loads((first / "part.json").read_text())["parts"] == ["wedding-1994", "wedding-1994 part 2"]
+    assert faults.sha256(first / "master.mkv") == before
+    assert record.continue_button.isHidden()
+
+
+@pytest.mark.ffmpeg
+@pytest.mark.skipif(not shutil.which("ffmpeg"), reason="FFmpeg is required")
+def test_continuation_is_only_offered_for_the_newest_recording_and_only_once(make_tab, tmp_path):
+    import os
+
+    first = interrupted_session(tmp_path / "captures" / "wedding-1994")
+    later = faults.complete_session(tmp_path / "captures" / "holiday-1992")
+    stamp = (first / "session.json").stat().st_mtime + 60
+    os.utime(later / "session.json", (stamp, stamp))
+    record = make_tab([LIVE2])
+    record.find_interrupted()
+    assert record.continue_button.isHidden()  # a newer, complete tape exists: nothing is pushed at the operator
+    assert record.result.text() == ""
+
+    # It can still be chosen by hand (the Library's "Continue tape…" button does this).
+    assert record.offer_continuation(later) == "Only a recording that was interrupted can be continued as a new part."
+    assert record.offer_continuation(first) is None
+    assert not record.continue_button.isHidden()
+
+    from capture.reliability import device
+
+    device.continuation_folder(first, "continued")  # a part 2 exists now
+    assert "already has a later part" in record.offer_continuation(first)
+
+
+@pytest.mark.ffmpeg
+@pytest.mark.skipif(not shutil.which("ffmpeg"), reason="FFmpeg is required")
+def test_library_button_takes_an_interrupted_tape_to_the_record_tab(make_window, monkeypatch, tmp_path):
+    from PySide6.QtWidgets import QMessageBox
+
+    shown = []
+    monkeypatch.setattr(QMessageBox, "information", lambda *arguments: shown.append(arguments[2]))
+    complete = faults.complete_session(tmp_path / "captures" / "holiday-1992")
+    first = interrupted_session(tmp_path / "captures" / "wedding-1994")
+    window = make_window("synthetic")
+    window.tabs.setCurrentWidget(window.library)
+
+    monkeypatch.setattr(window.library, "selected", lambda: None)
+    window.continue_from_library(window.tabs)
+    assert "Select the interrupted recording" in shown[-1]
+    monkeypatch.setattr(window.library, "selected", lambda: str(complete))
+    window.continue_from_library(window.tabs)
+    assert "Only a recording that was interrupted" in shown[-1]
+    assert window.tabs.currentWidget() is window.library
+
+    monkeypatch.setattr(window.library, "selected", lambda: str(first))
+    window.continue_from_library(window.tabs)
+    assert window.tabs.currentWidget() is window.record
+    assert not window.record.continue_button.isHidden()
+    assert window.record.output == first
+
+
+def test_the_reason_a_recording_stopped_by_itself_is_said_first_in_plain_words(make_tab):
+    record = make_tab([LIVE2])
+    report = {
+        "errors": ["Capture exited unexpectedly with status 0"],
+        "reliability": {
+            "failure_causes": [
+                {"kind": "device_disconnected", "message": "The capture device stopped responding or was unplugged."}
+            ]
+        },
+    }
+    headline = record.interruption_headline(report)
+    assert headline.startswith("<b style='color:#ffa726'>⚠ Recording stopped: The capture device stopped responding")
+    assert "What was recorded up to then is saved" in headline
+    assert record.interruption_headline({"errors": []}) == ""
+    assert "stopped responding" not in record.outcome_notes(report)  # said once, not twice
