@@ -186,11 +186,12 @@ signal was lost, and `automatic_checks` becomes `signal_loss`, never `pass`. The
 `"checks": "signal_loss"`. If any condition fails the report is left exactly as the engine wrote it, with a
 `signal_loss.why_not` note, and the recording fails as before. The engine is not changed.
 
-Not yet confirmed on the hardware: that a re-run of the composite-lead test now ends in this outcome, and
-that the 2 second margin suits real tape dropouts. On the hardware recording the seven gaps were at most
-0.6 s before a blue-screen event began and 0.15 s after one ended, and summed to 144 ms of the 206 ms video
-clock error. Where the other 62 ms built up has not been measured; the likely place is while the device
-had no signal, and the re-run of the check on that recording will show it (`drift_while_lost_seconds`).
+Checked against the hardware recording (2026-12-22, composite lead pulled and put back twice on the
+USB-Live2, re-run of the check on a copy of that recording): the outcome is `signal_loss` with no errors
+left. All seven gaps matched the two blue-screen events; they were at most 0.6 s before an event began and
+0.15 s after one ended, and summed to 144 ms of the 206 ms video clock error. The other 58 ms was drift
+while the signal was lost (`drift_while_lost_seconds` 0.0578), leaving 1.6 ms. Not yet checked: real tape
+dropouts, and whether the 2 second margin suits them.
 
 ## Health numbers
 
@@ -344,7 +345,7 @@ All pending; none can be claimed from the tests above.
 - [ ] Resource usage and memory growth assessment
 - [ ] Real disk-full run on the workstation (small test partition)
 - [ ] Audio leads out for 15 s: "The sound is silent" appears, and the meters fall (offset removal)
-- [ ] Composite lead out and back: the check ends as "Saved, but the picture signal was lost" with the right times
+- [x] Composite lead out and back: the check ends as signal loss with the right times (re-run on the 2026-12-22 recording; the on-screen wording has not been looked at on the hardware)
 - [ ] Device row: the USB-Live2 is listed with its own sound card (and a webcam, if present, is not picked)
 - [ ] Test button on the USB-Live2: working, unplugged, and while another program holds the device
 - [ ] Continue as a new part after a real USB disconnection
