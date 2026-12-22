@@ -18,9 +18,9 @@ Events are saved in the shared ``capture.signal-events`` format: one interval
 per disturbance, whose ``end`` is the moment the signal recovered.
 """
 
+import sys
 from array import array
 from dataclasses import dataclass, field
-import sys
 
 from ._io import write_json_atomic
 
@@ -61,6 +61,9 @@ class SignalConfig:
     clip_peak: int = 32700
 
 
+DEFAULT_CONFIG = SignalConfig()
+
+
 @dataclass(frozen=True)
 class FrameStats:
     red: float
@@ -78,11 +81,11 @@ def analyse_frame(pixels, width, height, columns=24, rows=18):
     red = green = blue = 0
     lumas = bytearray()
     for y in range(step_y // 2, height, step_y):
-        row = pixels[y * stride:(y + 1) * stride]
+        row = pixels[y * stride : (y + 1) * stride]
         offset = (step_x // 2) * 3
-        r, g, b = row[offset::3 * step_x], row[offset + 1::3 * step_x], row[offset + 2::3 * step_x]
+        r, g, b = row[offset :: 3 * step_x], row[offset + 1 :: 3 * step_x], row[offset + 2 :: 3 * step_x]
         red, green, blue = red + sum(r), green + sum(g), blue + sum(b)
-        lumas.extend((77 * rv + 150 * gv + 29 * bv) >> 8 for rv, gv, bv in zip(r, g, b))
+        lumas.extend((77 * rv + 150 * gv + 29 * bv) >> 8 for rv, gv, bv in zip(r, g, b, strict=True))
     count = len(lumas) or 1
     mean = sum(lumas) / count
     deviation = (sum((value - mean) ** 2 for value in lumas) / count) ** 0.5
@@ -92,7 +95,7 @@ def analyse_frame(pixels, width, height, columns=24, rows=18):
 def analyse_audio(samples):
     """Peak of each channel of interleaved signed 16-bit stereo. Returns ``(left, right)``."""
     values = array("h")
-    values.frombytes(samples[:len(samples) - len(samples) % 4])
+    values.frombytes(samples[: len(samples) - len(samples) % 4])
     if sys.byteorder == "big":
         values.byteswap()
     if not values:
@@ -114,10 +117,17 @@ class Event:
     detail: dict = field(default_factory=dict)
 
     def as_dict(self):
-        return {"id": self.id, "kind": self.kind, "start": round(self.start, 3),
-                "end": None if self.end is None else round(self.end, 3), "severity": self.severity,
-                "source": self.source, "confidence": self.confidence, "message": self.message,
-                "detail": self.detail}
+        return {
+            "id": self.id,
+            "kind": self.kind,
+            "start": round(self.start, 3),
+            "end": None if self.end is None else round(self.end, 3),
+            "severity": self.severity,
+            "source": self.source,
+            "confidence": self.confidence,
+            "message": self.message,
+            "detail": self.detail,
+        }
 
 
 class _Condition:
@@ -148,7 +158,7 @@ class SignalMonitor:
     called with ``(event, "started" | "updated" | "ended")`` for the user interface.
     """
 
-    def __init__(self, config=SignalConfig(), on_change=None):
+    def __init__(self, config=DEFAULT_CONFIG, on_change=None):
         self.config, self.on_change = config, on_change
         self.events = []
         c = config
@@ -179,12 +189,9 @@ class SignalMonitor:
         limit = self.config.stall_after
         video, audio = idle["video"] > limit, idle["audio"] > limit
         # Each event starts when its track last advanced, not when the limit was crossed.
-        self._apply("write_stall", now, video and audio, PROVEN, "severe", 1.0,
-                    started=now - min(idle.values()))
-        self._apply("missing_frames", now, video and not audio, PROVEN, "severe", 1.0,
-                    started=now - idle["video"])
-        self._apply("audio_missing", now, audio and not video, PROVEN, "severe", 1.0,
-                    started=now - idle["audio"])
+        self._apply("write_stall", now, video and audio, PROVEN, "severe", 1.0, started=now - min(idle.values()))
+        self._apply("missing_frames", now, video and not audio, PROVEN, "severe", 1.0, started=now - idle["video"])
+        self._apply("audio_missing", now, audio and not video, PROVEN, "severe", 1.0, started=now - idle["audio"])
 
     def video_frame(self, now, stats):
         """Feed one analysed preview frame. Missing preview frames prove nothing and are fine."""
@@ -194,7 +201,7 @@ class SignalMonitor:
         blank = flat and stats.luma < c.black_level and not blue
         frozen = False
         if self._previous_signature is not None and len(self._previous_signature) == len(stats.signature):
-            difference = sum(abs(a - b) for a, b in zip(stats.signature, self._previous_signature))
+            difference = sum(abs(a - b) for a, b in zip(stats.signature, self._previous_signature, strict=True))
             frozen = difference / max(1, len(stats.signature)) < c.frozen_difference
         self._previous_signature = stats.signature
         detail = {"luma": round(stats.luma, 1), "deviation": round(stats.deviation, 1)}
@@ -249,10 +256,17 @@ class SignalMonitor:
         self._apply("signal_loss", now, self._picture_lost and self._silent, SUSPECTED, "warning", 0.8)
 
     def _new(self, kind, start, severity, certainty, confidence, detail):
-        event = Event(f"{kind}-{len(self.events) + 1}", kind, start, None, severity,
-                      "capture.reliability.signal_events", confidence,
-                      MESSAGES.get(kind, kind.replace("_", " ").capitalize() + "."),
-                      {"certainty": certainty, **detail})
+        event = Event(
+            f"{kind}-{len(self.events) + 1}",
+            kind,
+            start,
+            None,
+            severity,
+            "capture.reliability.signal_events",
+            confidence,
+            MESSAGES.get(kind, kind.replace("_", " ").capitalize() + "."),
+            {"certainty": certainty, **detail},
+        )
         self.events.append(event)
         return event
 
@@ -273,8 +287,12 @@ class SignalMonitor:
             # With a clearing delay, the disturbance ended when it was last seen, not when the delay ran out.
             event.end = condition.last_true if condition.clear_after else now
             self._notify(event, "ended")
-        elif (condition.event is not None and certainty == SUSPECTED and condition.event.severity == "info"
-              and now - condition.event.start >= self.config.prolonged_after):
+        elif (
+            condition.event is not None
+            and certainty == SUSPECTED
+            and condition.event.severity == "info"
+            and now - condition.event.start >= self.config.prolonged_after
+        ):
             condition.event.severity = "warning"
             condition.event.detail["prolonged"] = True
             self._notify(condition.event, "updated")

@@ -1,15 +1,16 @@
-from collections import namedtuple
 import errno
-from pathlib import Path
 import tempfile
 import unittest
+from collections import namedtuple
+from pathlib import Path
 
 import faults  # noqa: F401  (puts src/ on the path)
+
 from capture.reliability import disk
 from capture.reliability.disk import DiskMonitor, DiskPolicy
 
 Usage = namedtuple("Usage", "total used free")
-GB = 1024 ** 3
+GB = 1024**3
 RATE = disk.MASTER_BYTES_PER_SECOND
 
 
@@ -55,8 +56,8 @@ class Preflight(unittest.TestCase):
         self.assertEqual(self.check(needed + GB - 1, 600, reserve_bytes=GB).level, disk.STOP)
 
     def test_open_ended_recording_warns_by_time_left(self):
-        self.assertEqual(self.check(int(20 * 60 * RATE * 1.25) + 512 * 1024 ** 2).level, disk.WARNING)
-        self.assertEqual(self.check(100 * 1024 ** 2).level, disk.STOP)
+        self.assertEqual(self.check(int(20 * 60 * RATE * 1.25) + 512 * 1024**2).level, disk.WARNING)
+        self.assertEqual(self.check(100 * 1024**2).level, disk.STOP)
 
     def test_missing_and_read_only_folders(self):
         for state, word in ((disk.STORAGE_MISSING, "not available"), (disk.STORAGE_READ_ONLY, "read-only")):
@@ -78,7 +79,7 @@ class Preflight(unittest.TestCase):
 
 
 class Monitor(unittest.TestCase):
-    def record(self, free, rate=RATE, seconds=4000, policy=DiskPolicy(), fake=None):
+    def record(self, free, rate=RATE, seconds=4000, policy=disk.DEFAULT_POLICY, fake=None):
         """Simulate a recording second by second; return the levels seen and the stop state."""
         fake = fake or FakeDisk(free)
         monitor = DiskMonitor("/captures", policy, fake.usage, fake.storage)
@@ -129,6 +130,7 @@ class Monitor(unittest.TestCase):
     def test_usage_error_counts_as_missing(self):
         def broken(_path):
             raise OSError(errno.EIO, "I/O error")
+
         status = DiskMonitor("/captures", usage=broken, state=lambda _path: disk.STORAGE_OK).sample(0, 0)
         self.assertEqual((status.level, status.storage), (disk.STOP, disk.STORAGE_MISSING))
 
@@ -141,23 +143,31 @@ class Monitor(unittest.TestCase):
 
 class WriteErrors(unittest.TestCase):
     def test_os_errors(self):
-        for number, kind in ((errno.ENOSPC, "disk_full"), (errno.EROFS, "read_only"),
-                             (errno.EIO, "storage_disconnected"), (errno.ENOENT, "storage_disconnected")):
+        for number, kind in (
+            (errno.ENOSPC, "disk_full"),
+            (errno.EROFS, "read_only"),
+            (errno.EIO, "storage_disconnected"),
+            (errno.ENOENT, "storage_disconnected"),
+        ):
             self.assertEqual(disk.classify_write_error(OSError(number, "x"))[0], kind)
         self.assertIsNone(disk.classify_write_error(OSError(errno.EACCES, "x")))
 
     def test_ffmpeg_log_lines(self):
         for line, kind in (
-                ("[out#0/matroska @ 0x55] Error writing trailer: No space left on device", "disk_full"),
-                ("av_interleaved_write_frame(): No space left on device", "disk_full"),
-                ("[vost#0:0/ffv1 @ 0x1] Error submitting a packet to the muxer: Input/output error",
-                 "storage_disconnected"),
-                ("[out#0/matroska @ 0x55] Error opening output file master.mkv: Read-only file system",
-                 "read_only")):
+            ("[out#0/matroska @ 0x55] Error writing trailer: No space left on device", "disk_full"),
+            ("av_interleaved_write_frame(): No space left on device", "disk_full"),
+            (
+                "[vost#0:0/ffv1 @ 0x1] Error submitting a packet to the muxer: Input/output error",
+                "storage_disconnected",
+            ),
+            ("[out#0/matroska @ 0x55] Error opening output file master.mkv: Read-only file system", "read_only"),
+        ):
             self.assertEqual(disk.classify_write_error(line)[0], kind, line)
 
     def test_input_side_errors_are_not_storage_failures(self):
-        self.assertIsNone(disk.classify_write_error("[in#0/video4linux2 @ 0x1] Error during demuxing: Input/output error"))
+        self.assertIsNone(
+            disk.classify_write_error("[in#0/video4linux2 @ 0x1] Error during demuxing: Input/output error")
+        )
         self.assertIsNone(disk.classify_write_error("frame=  100 fps= 25 q=-0.0 size=    1024kB"))
 
 

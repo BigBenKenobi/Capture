@@ -46,8 +46,13 @@ class SuspendInhibitor:
             self.problem = "systemd-inhibit is not installed, so the computer may suspend while recording."
             return False
         try:
-            self.process = subprocess.Popen(self.command(), stdin=subprocess.PIPE, stdout=subprocess.DEVNULL,
-                                            stderr=subprocess.PIPE, start_new_session=True)
+            self.process = subprocess.Popen(
+                self.command(),
+                stdin=subprocess.PIPE,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.PIPE,
+                start_new_session=True,
+            )
         except OSError as error:
             self.problem = f"Could not block suspend: {error}"
             return False

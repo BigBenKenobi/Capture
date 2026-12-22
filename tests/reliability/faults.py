@@ -9,22 +9,24 @@ capture hardware is opened, so a pass here is not hardware verification.
 import hashlib
 import json
 import os
-from pathlib import Path
 import resource
 import shutil
 import signal
 import subprocess
 import sys
 import time
+from pathlib import Path
 
 SRC = Path(__file__).resolve().parents[2] / "src"
 if str(SRC) not in sys.path:
     sys.path.insert(0, str(SRC))
 
 HAVE_FFMPEG = bool(shutil.which("ffmpeg") and shutil.which("ffprobe"))
-SIGNAL = ("testsrc2=size=720x576:rate=25,format=yuv422p,setsar=16/15[out0];"
-          "aevalsrc=exprs='0.1*sin(2*PI*440*t)|0.1*sin(2*PI*660*t)':sample_rate=48000,"
-          "aformat=sample_fmts=s16:channel_layouts=stereo[out1]")
+SIGNAL = (
+    "testsrc2=size=720x576:rate=25,format=yuv422p,setsar=16/15[out0];"
+    "aevalsrc=exprs='0.1*sin(2*PI*440*t)|0.1*sin(2*PI*660*t)':sample_rate=48000,"
+    "aformat=sample_fmts=s16:channel_layouts=stereo[out1]"
+)
 
 
 def sha256(path):
@@ -39,22 +41,76 @@ def recorder_command(session, seconds=None, realtime=False):
     if seconds:
         command += ["-t", str(seconds)]  # An input option: it ends both outputs together.
     command += ["-f", "lavfi", "-i", SIGNAL]
-    common = ["-pix_fmt", "yuv422p", "-fps_mode", "passthrough", "-enc_time_base:v", "1:1000000",
-              "-c:a", "pcm_s16le", "-ar", "48000", "-ac", "2", "-avoid_negative_ts", "disabled"]
-    command += ["-filter_complex", "[0:v]split=2[m][audit];[0:a]asplit=2[am][aa]",
-                "-map", "[m]", "-map", "[am]", "-c:v", "ffv1", "-level", "3", "-slicecrc", "1", *common,
-                "-cluster_time_limit", "100", "-flush_packets", "1", "-max_interleave_delta", "100000",
-                str(Path(session) / "master.mkv"),
-                "-map", "[audit]", "-map", "[aa]", "-c:v", "rawvideo", "-threads:v", "1", *common,
-                "-f", "framehash", "-hash", "sha256", "-flush_packets", "1",
-                str(Path(session) / "source.framehash")]
+    common = [
+        "-pix_fmt",
+        "yuv422p",
+        "-fps_mode",
+        "passthrough",
+        "-enc_time_base:v",
+        "1:1000000",
+        "-c:a",
+        "pcm_s16le",
+        "-ar",
+        "48000",
+        "-ac",
+        "2",
+        "-avoid_negative_ts",
+        "disabled",
+    ]
+    command += [
+        "-filter_complex",
+        "[0:v]split=2[m][audit];[0:a]asplit=2[am][aa]",
+        "-map",
+        "[m]",
+        "-map",
+        "[am]",
+        "-c:v",
+        "ffv1",
+        "-level",
+        "3",
+        "-slicecrc",
+        "1",
+        *common,
+        "-cluster_time_limit",
+        "100",
+        "-flush_packets",
+        "1",
+        "-max_interleave_delta",
+        "100000",
+        str(Path(session) / "master.mkv"),
+        "-map",
+        "[audit]",
+        "-map",
+        "[aa]",
+        "-c:v",
+        "rawvideo",
+        "-threads:v",
+        "1",
+        *common,
+        "-f",
+        "framehash",
+        "-hash",
+        "sha256",
+        "-flush_packets",
+        "1",
+        str(Path(session) / "source.framehash"),
+    ]
     return command
 
 
 def write_session_json(session, command):
-    (Path(session) / "session.json").write_text(json.dumps({
-        "arguments": {"synthetic": True}, "wallclock_origin": time.time(), "command": command,
-        "synthetic": True, "hardware_verified": False}) + "\n")
+    (Path(session) / "session.json").write_text(
+        json.dumps(
+            {
+                "arguments": {"synthetic": True},
+                "wallclock_origin": time.time(),
+                "command": command,
+                "synthetic": True,
+                "hardware_verified": False,
+            }
+        )
+        + "\n"
+    )
 
 
 def complete_session(session, seconds=2):
@@ -65,9 +121,18 @@ def complete_session(session, seconds=2):
     write_session_json(session, command)
     with (session / "capture.log").open("wb") as log:
         subprocess.run(command, stderr=log, check=True, timeout=120)
-    (session / "report.json").write_text(json.dumps({
-        "errors": [], "clean_exit": True, "duration_completed": True, "automatic_checks": "pass",
-        "stop": {"reason": "duration reached", "terminated": False, "killed": False}}) + "\n")
+    (session / "report.json").write_text(
+        json.dumps(
+            {
+                "errors": [],
+                "clean_exit": True,
+                "duration_completed": True,
+                "automatic_checks": "pass",
+                "stop": {"reason": "duration reached", "terminated": False, "killed": False},
+            }
+        )
+        + "\n"
+    )
     return session
 
 
@@ -87,8 +152,13 @@ def start_recording(session, limit_bytes=None):
         resource.setrlimit(resource.RLIMIT_FSIZE, (limit_bytes, limit_bytes))
 
     log = (session / "capture.log").open("wb")
-    process = subprocess.Popen(command, stdout=subprocess.DEVNULL, stderr=log, start_new_session=True,
-                               preexec_fn=limit if limit_bytes else None)
+    process = subprocess.Popen(
+        command,
+        stdout=subprocess.DEVNULL,
+        stderr=log,
+        start_new_session=True,
+        preexec_fn=limit if limit_bytes else None,
+    )
     log.close()
     return process
 
@@ -115,6 +185,7 @@ def ffmpeg_crash(session, minimum_bytes=400_000):
 def application_crash(session):
     """The whole recorder dies: FFmpeg is killed and a marker from a dead process remains."""
     from capture.recovery import MARKER_NAME
+
     session = ffmpeg_crash(session)
     dead = subprocess.Popen([sys.executable, "-c", "pass"])
     dead.wait()
@@ -128,7 +199,7 @@ def power_cut(session, source, keep_fraction=0.6, audit_fraction=0.55):
     session.mkdir(parents=True)
     for name, fraction in (("master.mkv", keep_fraction), ("source.framehash", audit_fraction)):
         data = (source / name).read_bytes()
-        (session / name).write_bytes(data[:int(len(data) * fraction)])
+        (session / name).write_bytes(data[: int(len(data) * fraction)])
     shutil.copy2(source / "session.json", session / "session.json")
     return session
 

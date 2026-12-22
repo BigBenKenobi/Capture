@@ -1,15 +1,15 @@
 import json
-from pathlib import Path
 import random
 import struct
 import subprocess
 import tempfile
 import unittest
+from pathlib import Path
 
 import faults
+
 from capture.reliability.health import HealthTracker
-from capture.reliability.signal_events import (PROVEN, SUSPECTED, SignalMonitor, analyse_audio,
-                                               analyse_frame)
+from capture.reliability.signal_events import PROVEN, SUSPECTED, SignalMonitor, analyse_audio, analyse_frame
 
 W, H = 320, 240
 FRAME = 1 / 12.5  # the preview's frame interval
@@ -152,15 +152,15 @@ class MasterProgress(unittest.TestCase):
         self.assertEqual(self.run_capture().events, [])
 
     def test_stalled_master_is_proven_and_recovery_is_recorded(self):
-        event, = self.run_capture(video_gap=(10, 16), audio_gap=(10, 16)).events
+        (event,) = self.run_capture(video_gap=(10, 16), audio_gap=(10, 16)).events
         self.assertEqual((event.kind, event.severity, event.detail["certainty"]), ("write_stall", "severe", PROVEN))
         self.assertAlmostEqual(event.start, 9.5, delta=0.01)  # the last moment packets arrived
         self.assertAlmostEqual(event.end, 16.0, delta=0.01)
 
     def test_video_only_and_audio_only_loss(self):
-        event, = self.run_capture(video_gap=(10, 16)).events
+        (event,) = self.run_capture(video_gap=(10, 16)).events
         self.assertEqual(event.kind, "missing_frames")
-        event, = self.run_capture(audio_gap=(10, 16)).events
+        (event,) = self.run_capture(audio_gap=(10, 16)).events
         self.assertEqual(event.kind, "audio_missing")
 
     def test_sub_threshold_hiccup_is_ignored(self):
@@ -182,9 +182,10 @@ class SavedEvents(unittest.TestCase):
             monitor.save(path)
             saved = json.loads(path.read_text())
         self.assertEqual((saved["schema"], saved["schema_version"]), ("capture.signal-events", 1))
-        event, = saved["events"]
-        self.assertEqual(set(event), {"id", "kind", "start", "end", "severity", "source", "confidence",
-                                      "message", "detail"})
+        (event,) = saved["events"]
+        self.assertEqual(
+            set(event), {"id", "kind", "start", "end", "severity", "source", "confidence", "message", "detail"}
+        )
         self.assertEqual((event["start"], event["end"]), (12.5, 12.5))
 
 
@@ -192,15 +193,21 @@ class SavedEvents(unittest.TestCase):
 class RealPictures(unittest.TestCase):
     def test_generated_programme_blue_screen_and_recovery(self):
         """Frames rendered by FFmpeg in the preview's own format: programme, 6 s of blue, programme."""
-        graph = ("testsrc2=size=320x240:rate=25:duration=4[a];color=c=0x1010c8:size=320x240:rate=25:duration=6[b];"
-                 "testsrc2=size=320x240:rate=25:duration=4[c];[a][b][c]concat=n=3,fps=12.5,format=rgb24")
-        raw = subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", graph, "-f", "rawvideo", "-"],
-                             capture_output=True, check=True, timeout=120).stdout
+        graph = (
+            "testsrc2=size=320x240:rate=25:duration=4[a];color=c=0x1010c8:size=320x240:rate=25:duration=6[b];"
+            "testsrc2=size=320x240:rate=25:duration=4[c];[a][b][c]concat=n=3,fps=12.5,format=rgb24"
+        )
+        raw = subprocess.run(
+            ["ffmpeg", "-v", "error", "-f", "lavfi", "-i", graph, "-f", "rawvideo", "-"],
+            capture_output=True,
+            check=True,
+            timeout=120,
+        ).stdout
         size = W * H * 3
         monitor = SignalMonitor()
         for index in range(len(raw) // size):
-            monitor.video_frame(index * FRAME, analyse_frame(raw[index * size:(index + 1) * size], W, H))
-        event, = monitor.events
+            monitor.video_frame(index * FRAME, analyse_frame(raw[index * size : (index + 1) * size], W, H))
+        (event,) = monitor.events
         self.assertEqual(event.kind, "blue_screen")
         self.assertAlmostEqual(event.start, 4.0, delta=0.2)
         self.assertAlmostEqual(event.end, 10.0, delta=0.2)
@@ -221,8 +228,9 @@ class Health(unittest.TestCase):
         self.feed(tracker, 10)
         tracker.levels(3000, 16384)
         snapshot = tracker.snapshot(10.0, master_bytes=32_000_000)
-        self.assertEqual((snapshot.video_frames, snapshot.missing_frames, snapshot.timestamp_discontinuities),
-                         (250, 0, 0))
+        self.assertEqual(
+            (snapshot.video_frames, snapshot.missing_frames, snapshot.timestamp_discontinuities), (250, 0, 0)
+        )
         self.assertAlmostEqual(snapshot.frames_per_second, 25.0, places=3)
         self.assertEqual(snapshot.audio_sample_pairs, round(10 * 48000 / 1024) * 1024)
         self.assertAlmostEqual(snapshot.audio_clock_deviation_seconds, 0.0, places=6)
@@ -257,8 +265,9 @@ class Health(unittest.TestCase):
         snapshot = tracker.snapshot(10.0)
         self.assertAlmostEqual(snapshot.audio_clock_deviation_seconds, 468 * 1024 / 48000 * 0.001, places=6)
         self.assertEqual(snapshot.timestamp_discontinuities, 0)
-        self.assertAlmostEqual(snapshot.audio_video_offset_change_seconds,
-                               0.12 + 468 * 1024 / 48000 * 1.001 - 10.0 - 0.12, places=6)
+        self.assertAlmostEqual(
+            snapshot.audio_video_offset_change_seconds, 0.12 + 468 * 1024 / 48000 * 1.001 - 10.0 - 0.12, places=6
+        )
 
     def test_write_rate_levels_and_stale_writes(self):
         tracker = HealthTracker()

@@ -1,15 +1,24 @@
 import json
 import os
-from pathlib import Path
 import subprocess
 import sys
 import tempfile
 import time
 import unittest
+from pathlib import Path
 
 import faults
-from capture.recovery import (RecordingMarker, RecoveryRefused, container_state, inspect_session,
-                              interrupted_sessions, marker_status, recover_session, scan_library)
+
+from capture.recovery import (
+    RecordingMarker,
+    RecoveryRefused,
+    container_state,
+    inspect_session,
+    interrupted_sessions,
+    marker_status,
+    recover_session,
+    scan_library,
+)
 from capture.recovery.salvage import compare_with_audit, framehash_records
 
 
@@ -29,6 +38,7 @@ def tearDownModule():
 
 def copy(session, target):
     import shutil
+
     return Path(shutil.copytree(session, target, copy_function=shutil.copy2))
 
 
@@ -38,17 +48,30 @@ class ContainerState(unittest.TestCase):
         self.assertEqual(container_state(CRASHED / "master.mkv")["state"], "unfinalized")
         with tempfile.TemporaryDirectory() as folder:
             data = (COMPLETE / "master.mkv").read_bytes()
-            for name, content, expected in (("cut.mkv", data[:len(data) // 2], "truncated"),
-                                            ("junk.mkv", b"not a video" * 10, "not_matroska"),
-                                            ("empty.mkv", b"", "empty")):
+            for name, content, expected in (
+                ("cut.mkv", data[: len(data) // 2], "truncated"),
+                ("junk.mkv", b"not a video" * 10, "not_matroska"),
+                ("empty.mkv", b"", "empty"),
+            ):
                 (Path(folder) / name).write_bytes(content)
                 self.assertEqual(container_state(Path(folder) / name)["state"], expected)
             self.assertEqual(container_state(Path(folder) / "absent.mkv")["state"], "missing")
 
     def test_ffprobe_alone_cannot_tell(self):
         # The reason for the header check: ffprobe reports a duration for a master that was never finalised.
-        duration = subprocess.check_output(["ffprobe", "-v", "error", "-show_entries", "format=duration",
-                                            "-of", "csv=p=0", str(CRASHED / "master.mkv")], text=True)
+        duration = subprocess.check_output(
+            [
+                "ffprobe",
+                "-v",
+                "error",
+                "-show_entries",
+                "format=duration",
+                "-of",
+                "csv=p=0",
+                str(CRASHED / "master.mkv"),
+            ],
+            text=True,
+        )
         self.assertGreater(float(duration), 0)
 
 
@@ -68,21 +91,25 @@ class Scan(unittest.TestCase):
             (root / "e-empty-session" / "session.json").write_text("{}")
             (root / "stray-file.txt").write_text("x")
             found = {Path(finding.path).name: finding for finding in scan_library(root)}
-            self.assertEqual(sorted(found), ["a-complete", "b-ffmpeg-crash", "c-damaged-metadata",
-                                             "d-unverified", "e-empty-session"])
-            self.assertEqual((found["a-complete"].status, found["a-complete"].needs_recovery),
-                             ("complete", False))
-            self.assertEqual((found["b-ffmpeg-crash"].status, found["b-ffmpeg-crash"].needs_recovery),
-                             ("interrupted", True))
+            self.assertEqual(
+                sorted(found), ["a-complete", "b-ffmpeg-crash", "c-damaged-metadata", "d-unverified", "e-empty-session"]
+            )
+            self.assertEqual((found["a-complete"].status, found["a-complete"].needs_recovery), ("complete", False))
+            self.assertEqual(
+                (found["b-ffmpeg-crash"].status, found["b-ffmpeg-crash"].needs_recovery), ("interrupted", True)
+            )
             self.assertEqual(found["c-damaged-metadata"].metadata["session.json"], "damaged")
             self.assertEqual(found["c-damaged-metadata"].metadata["report.json"], "damaged")
             # A damaged report cannot vouch for the recording, but an intact master needs no salvage.
-            self.assertEqual((found["c-damaged-metadata"].status, found["c-damaged-metadata"].needs_recovery),
-                             ("interrupted", False))
+            self.assertEqual(
+                (found["c-damaged-metadata"].status, found["c-damaged-metadata"].needs_recovery), ("interrupted", False)
+            )
             self.assertEqual(found["d-unverified"].status, "verification_pending")
             self.assertEqual(found["e-empty-session"].status, "interrupted")
-            self.assertEqual([Path(f.path).name for f in interrupted_sessions(root)],
-                             ["b-ffmpeg-crash", "c-damaged-metadata", "e-empty-session"])
+            self.assertEqual(
+                [Path(f.path).name for f in interrupted_sessions(root)],
+                ["b-ffmpeg-crash", "c-damaged-metadata", "e-empty-session"],
+            )
 
     def test_missing_library_is_empty_not_an_error(self):
         self.assertEqual(scan_library("/nonexistent/library"), [])
@@ -91,8 +118,9 @@ class Scan(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             session = copy(COMPLETE, Path(folder) / "s")
             report = json.loads((session / "report.json").read_text())
-            (session / "report.json").write_text(json.dumps({**report, "duration_completed": False,
-                                                              "automatic_checks": "incomplete"}))
+            (session / "report.json").write_text(
+                json.dumps({**report, "duration_completed": False, "automatic_checks": "incomplete"})
+            )
             early = inspect_session(session)
             self.assertEqual((early.status, early.recording_state), ("complete", "stopped_early"))
             (session / "report.json").write_text(json.dumps({**report, "clean_exit": False}))
@@ -123,8 +151,10 @@ class Marker(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             session = Path(folder) / "s"
             session.mkdir()
-            code = ("import sys; sys.path.insert(0, sys.argv[1]);"
-                    "from capture.recovery import RecordingMarker; RecordingMarker(sys.argv[2]).create()")
+            code = (
+                "import sys; sys.path.insert(0, sys.argv[1]);"
+                "from capture.recovery import RecordingMarker; RecordingMarker(sys.argv[2]).create()"
+            )
             subprocess.run([sys.executable, "-c", code, str(faults.SRC), str(session)], check=True)
             self.assertEqual(marker_status(session)[0], "stale")
             (session / "recording.marker.json").write_text("{broken")
@@ -167,8 +197,10 @@ class Recover(unittest.TestCase):
                 self.assertIsNone(result["audit"][track]["first_mismatch"])
             self.assertTrue(any("report.json is missing" in line for line in result["unverifiable"]))
             finding = inspect_session(session)
-            self.assertEqual((finding.status, finding.recording_state, finding.needs_recovery,
-                              finding.recovery_attempts), ("interrupted", "recovered", False, 1))
+            self.assertEqual(
+                (finding.status, finding.recording_state, finding.needs_recovery, finding.recovery_attempts),
+                ("interrupted", "recovered", False, 1),
+            )
 
     def test_survived_duration_is_close_to_the_moment_of_the_crash(self):
         # Evidence for the segmented-recording evaluation: flushed 100 ms clusters already
@@ -228,7 +260,7 @@ class Recover(unittest.TestCase):
             session = copy(CRASHED, Path(folder) / "s")
             data = bytearray((session / "master.mkv").read_bytes())
             middle = len(data) // 2
-            data[middle:middle + 64] = bytes(64)
+            data[middle : middle + 64] = bytes(64)
             (session / "master.mkv").write_bytes(data)
             result = recover_session(session)
             self.assertEqual(result["integrity_state"], "failed")
@@ -249,8 +281,12 @@ class Recover(unittest.TestCase):
     def test_command_line(self):
         with tempfile.TemporaryDirectory() as folder:
             copy(CRASHED, Path(folder) / "tape")
-            run = subprocess.run([sys.executable, "-m", "capture.recovery", folder, "--recover", "--json"],
-                                 capture_output=True, text=True, env={**os.environ, "PYTHONPATH": str(faults.SRC)})
+            run = subprocess.run(
+                [sys.executable, "-m", "capture.recovery", folder, "--recover", "--json"],
+                capture_output=True,
+                text=True,
+                env={**os.environ, "PYTHONPATH": str(faults.SRC)},
+            )
             self.assertEqual(run.returncode, 0, run.stderr)
             self.assertEqual(json.loads(run.stdout)[0]["recovery"]["outcome"], "recovered")
 
@@ -260,7 +296,7 @@ class AuditComparison(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             text = (COMPLETE / "source.framehash").read_text()
             cut = Path(folder) / "cut.framehash"
-            cut.write_text(text[:len(text) - 30])
+            cut.write_text(text[: len(text) - 30])
             whole = sum(1 for _ in framehash_records(COMPLETE / "source.framehash", 0))
             comparison = compare_with_audit(COMPLETE / "source.framehash", cut)
             total = comparison["video"]["matched_packets"] + comparison["video"]["audited_but_not_recovered_packets"]

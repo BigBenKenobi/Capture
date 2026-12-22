@@ -14,22 +14,29 @@ Until its verification job is ``done``, a recording is unverified:
 :func:`integrity_state` returns ``pending`` or ``checking``, never a pass.
 """
 
-from dataclasses import asdict, dataclass, field
 import itertools
 import os
-from pathlib import Path
 import shutil
 import signal
 import subprocess
 import time
 import uuid
+from dataclasses import asdict, dataclass, field
+from pathlib import Path
 
 from ._io import read_json, utc_now, write_json_atomic
 from .workload import priority
 
 SCHEMA = {"schema": "capture.job-queue", "schema_version": 1}
 PENDING, RUNNING, PAUSED, POSTPONED, DONE, FAILED, CANCELLED = (
-    "pending", "running", "paused", "postponed", "done", "failed", "cancelled")
+    "pending",
+    "running",
+    "paused",
+    "postponed",
+    "done",
+    "failed",
+    "cancelled",
+)
 UNFINISHED = (PENDING, RUNNING, PAUSED, POSTPONED)
 PROTECTED_NAMES = {"master.mkv", "source.framehash", "session.json", "report.json", "tape.json"}
 
@@ -116,15 +123,21 @@ class JobQueue:
         """Queue a job. Asking twice for the same unfinished work returns the existing job."""
         session = str(session)
         for job in self.jobs:
-            if job.kind == kind and job.session == session and job.state in UNFINISHED \
-                    and job.argv == list(argv):
+            if job.kind == kind and job.session == session and job.state in UNFINISHED and job.argv == list(argv):
                 return job
         for output in outputs:
             if Path(output).name in PROTECTED_NAMES:
                 raise ValueError(f"A background job may not write {Path(output).name}.")
-        job = Job(uuid.uuid4().hex[:12], kind, session, [str(part) for part in argv],
-                  outputs=[str(output) for output in outputs], total_seconds=total_seconds,
-                  created=utc_now(), updated=utc_now())
+        job = Job(
+            uuid.uuid4().hex[:12],
+            kind,
+            session,
+            [str(part) for part in argv],
+            outputs=[str(output) for output in outputs],
+            total_seconds=total_seconds,
+            created=utc_now(),
+            updated=utc_now(),
+        )
         self.jobs.append(job)
         self.save()
         return job
@@ -152,8 +165,7 @@ class JobQueue:
 
     def waiting(self):
         """Pending jobs, most important kind first, oldest first within a kind."""
-        pending = [(priority(job.kind), index, job) for index, job in enumerate(self.jobs)
-                   if job.state == PENDING]
+        pending = [(priority(job.kind), index, job) for index, job in enumerate(self.jobs) if job.state == PENDING]
         return [job for _, _, job in sorted(pending, key=lambda item: item[:2])]
 
     def for_session(self, session, kind=None):
@@ -223,9 +235,13 @@ class BackgroundRunner:
                 log = self.log_folder / f"{job.kind}-{job.id}-attempt{job.attempts}.log"
                 handle = log.open("wb")
                 job.log = str(log)
-            process = subprocess.Popen(self._low_priority(job.argv), stdin=subprocess.DEVNULL,
-                                       stdout=subprocess.PIPE, stderr=handle or subprocess.DEVNULL,
-                                       start_new_session=True)
+            process = subprocess.Popen(
+                self._low_priority(job.argv),
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.PIPE,
+                stderr=handle or subprocess.DEVNULL,
+                start_new_session=True,
+            )
         except OSError as error:
             if handle:
                 handle.close()
@@ -243,7 +259,7 @@ class BackgroundRunner:
         except (BlockingIOError, OSError):
             pass
         *lines, rest = bytes(buffer).split(b"\n")
-        del buffer[:len(buffer) - len(rest)]
+        del buffer[: len(buffer) - len(rest)]
         for line in lines:
             key, _, value = line.decode(errors="replace").strip().partition("=")
             try:
@@ -267,8 +283,11 @@ class BackgroundRunner:
             self.queue.set_state(job, DONE, "")
         else:
             remove_outputs(job)
-            self.queue.set_state(job, FAILED, f"Exited with status {process.returncode}."
-                                 + (f" See {Path(job.log).name}." if job.log else ""))
+            self.queue.set_state(
+                job,
+                FAILED,
+                f"Exited with status {process.returncode}." + (f" See {Path(job.log).name}." if job.log else ""),
+            )
 
     def poll(self, max_running=1, pause=False, reasons=()):
         """Reap finished jobs, apply pause/resume and start waiting jobs up to ``max_running``."""
@@ -285,8 +304,11 @@ class BackgroundRunner:
                 if job.state not in (RUNNING, PAUSED):
                     continue
                 _signal_group(process.pid, signal.SIGSTOP if pause else signal.SIGCONT)
-                self.queue.set_state(job, PAUSED if pause else RUNNING,
-                                     ("Paused to protect the recording: " + "; ".join(reasons)) if pause else "")
+                self.queue.set_state(
+                    job,
+                    PAUSED if pause else RUNNING,
+                    ("Paused to protect the recording: " + "; ".join(reasons)) if pause else "",
+                )
         if not pause:
             for job in self.queue.waiting():
                 if len(self._running) >= max_running:

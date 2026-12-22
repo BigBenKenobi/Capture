@@ -11,12 +11,12 @@ is ``recovered`` and its integrity state is at best ``inconclusive``, because
 nothing can prove what the device delivered after the last surviving packet.
 """
 
-from fractions import Fraction
 import hashlib
 import itertools
-from pathlib import Path
 import shutil
 import subprocess
+from fractions import Fraction
+from pathlib import Path
 
 from ..reliability._io import read_json, utc_now, write_json_atomic
 from .marker import marker_status
@@ -68,8 +68,13 @@ def framehash_records(path, stream):
                         return
                     if int(parts[0]) == stream:
                         base = bases[stream]
-                        yield (int(parts[2]) * base, int(parts[1]) * base, int(parts[3]) * base,
-                               int(parts[4]), parts[5])
+                        yield (
+                            int(parts[2]) * base,
+                            int(parts[1]) * base,
+                            int(parts[3]) * base,
+                            int(parts[4]),
+                            parts[5],
+                        )
                 except (ValueError, KeyError):
                     return
 
@@ -87,8 +92,9 @@ def compare_with_audit(audit, decoded):
         maximum_error = Fraction(0)
         first = end = None
         audit_end = None
-        for original, stored in itertools.zip_longest(framehash_records(audit, index),
-                                                      framehash_records(decoded, index)):
+        for original, stored in itertools.zip_longest(
+            framehash_records(audit, index), framehash_records(decoded, index)
+        ):
             if original is not None:
                 audit_end = original[0] + original[2]
             if stored is not None:
@@ -108,7 +114,8 @@ def compare_with_audit(audit, decoded):
                     matched += 1
                     maximum_error = max(maximum_error, error)
         result[track] = {
-            "matched_packets": matched, "first_mismatch": mismatch,
+            "matched_packets": matched,
+            "first_mismatch": mismatch,
             "audited_but_not_recovered_packets": audit_only,
             "recovered_but_not_audited_packets": unaudited,
             "maximum_timestamp_error": float(maximum_error),
@@ -127,9 +134,12 @@ def track_spans(decoded):
             first = pts if first is None else first
             end = pts + duration
             count += 1
-        spans[track] = {"packets": count, "first_pts": None if first is None else float(first),
-                        "end_pts": None if end is None else float(end),
-                        "seconds": float(end - first) if count else 0.0}
+        spans[track] = {
+            "packets": count,
+            "first_pts": None if first is None else float(first),
+            "end_pts": None if end is None else float(end),
+            "seconds": float(end - first) if count else 0.0,
+        }
     return spans
 
 
@@ -182,10 +192,19 @@ def recover_session(session, *, ffmpeg="ffmpeg", hash_master=False, timeout=None
         raise RecoveryRefused("This session is still being recorded.")
     state = container_state(master)
     number, folder = _new_attempt_folder(session)
-    entry = {"attempt": number, "started": utc_now(), "folder": str(folder.relative_to(session)),
-             "ffmpeg": _tool_version(ffmpeg), "master_state": state["state"],
-             "outcome": "failed", "recording_state": "interrupted", "integrity_state": "failed",
-             "clean_uninterrupted_capture": False, "problems": [], "unverifiable": []}
+    entry = {
+        "attempt": number,
+        "started": utc_now(),
+        "folder": str(folder.relative_to(session)),
+        "ffmpeg": _tool_version(ffmpeg),
+        "master_state": state["state"],
+        "outcome": "failed",
+        "recording_state": "interrupted",
+        "integrity_state": "failed",
+        "clean_uninterrupted_capture": False,
+        "problems": [],
+        "unverifiable": [],
+    }
     try:
         if state["state"] in ("missing", "empty"):
             entry["problems"].append("There is no master data to recover.")
@@ -216,9 +235,27 @@ def _salvage(session, master, folder, entry, ffmpeg, timeout):
     recovered = folder / "recovered.mkv"
     decoded = folder / "recovered.framehash"
     # -n: never overwrite. -c copy: the surviving FFV1 and PCM packets, bit for bit.
-    remux = [ffmpeg, "-hide_banner", "-nostdin", "-nostats", "-loglevel", "info", "-n", "-copyts",
-             "-err_detect", "ignore_err", "-i", str(master), "-map", "0", "-c", "copy",
-             "-avoid_negative_ts", "disabled", str(recovered)]
+    remux = [
+        ffmpeg,
+        "-hide_banner",
+        "-nostdin",
+        "-nostats",
+        "-loglevel",
+        "info",
+        "-n",
+        "-copyts",
+        "-err_detect",
+        "ignore_err",
+        "-i",
+        str(master),
+        "-map",
+        "0",
+        "-c",
+        "copy",
+        "-avoid_negative_ts",
+        "disabled",
+        str(recovered),
+    ]
     entry["remux_command"] = remux
     with (folder / "remux.log").open("wb") as log:
         code = subprocess.run(remux, stdout=subprocess.DEVNULL, stderr=log, timeout=timeout).returncode
@@ -229,12 +266,42 @@ def _salvage(session, master, folder, entry, ffmpeg, timeout):
         entry["problems"].append(f"FFmpeg reported errors while copying (exit status {code}); see remux.log.")
 
     def decode(strict, target, log_name):
-        command = [ffmpeg, "-hide_banner", "-nostdin", "-nostats", "-loglevel", "info", "-n", "-copyts",
-                   *(["-xerror", "-err_detect", "crccheck+explode"] if strict else ["-err_detect", "crccheck"]),
-                   "-i", str(recovered), "-map", "0:v:0", "-map", "0:a:0", "-c:v", "rawvideo",
-                   "-threads:v", "1", "-pix_fmt", "yuv422p", "-fps_mode", "passthrough",
-                   "-enc_time_base:v", "1:1000000", "-c:a", "pcm_s16le", "-avoid_negative_ts", "disabled",
-                   "-f", "framehash", "-hash", "sha256", str(target)]
+        command = [
+            ffmpeg,
+            "-hide_banner",
+            "-nostdin",
+            "-nostats",
+            "-loglevel",
+            "info",
+            "-n",
+            "-copyts",
+            *(["-xerror", "-err_detect", "crccheck+explode"] if strict else ["-err_detect", "crccheck"]),
+            "-i",
+            str(recovered),
+            "-map",
+            "0:v:0",
+            "-map",
+            "0:a:0",
+            "-c:v",
+            "rawvideo",
+            "-threads:v",
+            "1",
+            "-pix_fmt",
+            "yuv422p",
+            "-fps_mode",
+            "passthrough",
+            "-enc_time_base:v",
+            "1:1000000",
+            "-c:a",
+            "pcm_s16le",
+            "-avoid_negative_ts",
+            "disabled",
+            "-f",
+            "framehash",
+            "-hash",
+            "sha256",
+            str(target),
+        ]
         with (folder / log_name).open("wb") as log:
             return subprocess.run(command, stdout=subprocess.DEVNULL, stderr=log, timeout=timeout).returncode
 
@@ -260,33 +327,41 @@ def _salvage(session, master, folder, entry, ffmpeg, timeout):
     if not audit.exists():
         entry["audit"] = None
         entry["content_check"] = "no_audit_evidence"
-        entry["unverifiable"].append("The input audit (source.framehash) is missing, so the recovered "
-                                     "picture and sound cannot be compared with what was captured.")
+        entry["unverifiable"].append(
+            "The input audit (source.framehash) is missing, so the recovered "
+            "picture and sound cannot be compared with what was captured."
+        )
     else:
         comparison = entry["audit"] = compare_with_audit(audit, decoded)
         mismatches = [track for track, value in comparison.items() if value["first_mismatch"]]
         matched = sum(value["matched_packets"] for value in comparison.values())
-        entry["content_check"] = ("mismatch" if mismatches else
-                                  "matches_input_audit" if matched else "no_audit_evidence")
+        entry["content_check"] = "mismatch" if mismatches else "matches_input_audit" if matched else "no_audit_evidence"
         for track, value in comparison.items():
             if value["first_mismatch"]:
-                entry["problems"].append(f"Recovered {track} stops matching the input audit at packet "
-                                         f"{value['first_mismatch']['packet']}: {value['first_mismatch']['reason']}.")
+                entry["problems"].append(
+                    f"Recovered {track} stops matching the input audit at packet "
+                    f"{value['first_mismatch']['packet']}: {value['first_mismatch']['reason']}."
+                )
             if value["audited_but_not_recovered_packets"]:
                 lost = (value["audit_end_pts"] or 0) - (value["recovered_end_pts"] or 0)
                 entry["unverifiable"].append(
                     f"{value['audited_but_not_recovered_packets']} {track} packets (about {max(lost, 0):.2f}s) "
-                    "reached the recorder but not the master file.")
+                    "reached the recorder but not the master file."
+                )
             if value["recovered_but_not_audited_packets"]:
                 entry["unverifiable"].append(
                     f"The last {value['recovered_but_not_audited_packets']} recovered {track} packets are "
-                    "newer than the surviving input audit and cannot be compared with it.")
-    for name, meaning in (("report.json", "there is no shutdown or stop-time evidence"),
-                          ("packets.jsonl", "stored packet timing was not observed to the end"),
-                          ("audio-clock.txt", "the audio device clock cannot be checked")):
+                    "newer than the surviving input audit and cannot be compared with it."
+                )
+    for name, meaning in (
+        ("report.json", "there is no shutdown or stop-time evidence"),
+        ("packets.jsonl", "stored packet timing was not observed to the end"),
+        ("audio-clock.txt", "the audio device clock cannot be checked"),
+    ):
         if not evidence_path(session, name).exists():
             entry["unverifiable"].append(f"{name} is missing: {meaning}.")
-    entry["unverifiable"].append("Nothing recorded after the last surviving packet can be recovered or "
-                                 "accounted for; the recording is incomplete.")
-    entry["integrity_state"] = ("failed" if entry["content_check"] == "mismatch" or not decode_clean
-                                else "inconclusive")
+    entry["unverifiable"].append(
+        "Nothing recorded after the last surviving packet can be recovered or "
+        "accounted for; the recording is incomplete."
+    )
+    entry["integrity_state"] = "failed" if entry["content_check"] == "mismatch" or not decode_clean else "inconclusive"

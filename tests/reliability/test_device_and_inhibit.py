@@ -1,6 +1,5 @@
 import json
 import os
-from pathlib import Path
 import signal
 import stat
 import subprocess
@@ -8,14 +7,18 @@ import sys
 import tempfile
 import time
 import unittest
+from pathlib import Path
 
 import faults
+
 from capture.reliability import device
 from capture.reliability.inhibit import SuspendInhibitor
 
-CARDS = (" 0 [PCH            ]: HDA-Intel - HDA Intel PCH\n"
-         "                      HDA Intel PCH at 0xf7f10000 irq 33\n"
-         " 2 [Audio          ]: USB-Audio - HCW USB-Live2 Audio\n")
+CARDS = (
+    " 0 [PCH            ]: HDA-Intel - HDA Intel PCH\n"
+    "                      HDA Intel PCH at 0xf7f10000 irq 33\n"
+    " 2 [Audio          ]: USB-Audio - HCW USB-Live2 Audio\n"
+)
 
 
 class Presence(unittest.TestCase):
@@ -23,9 +26,15 @@ class Presence(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             cards = Path(folder) / "cards"
             cards.write_text(CARDS)
-            for name, expected in (("hw:CARD=Audio,DEV=0", True), ("hw:2,0", True), ("hw:CARD=PCH", True),
-                                   ("hw:CARD=Gone,DEV=0", False), ("hw:5,0", False), ("default", False),
-                                   (None, False)):
+            for name, expected in (
+                ("hw:CARD=Audio,DEV=0", True),
+                ("hw:2,0", True),
+                ("hw:CARD=PCH", True),
+                ("hw:CARD=Gone,DEV=0", False),
+                ("hw:5,0", False),
+                ("default", False),
+                (None, False),
+            ):
                 self.assertEqual(device.alsa_card_present(name, cards), expected, name)
             self.assertFalse(device.alsa_card_present("hw:2,0", Path(folder) / "absent"))
 
@@ -52,24 +61,34 @@ class Presence(unittest.TestCase):
             (interface / "video4linux/video3/name").write_text("Hauppauge USB Live 2\n")
             (root / "bus/usb/drivers/em28xx").mkdir(parents=True)
             (interface / "driver").symlink_to(root / "bus/usb/drivers/em28xx")
-            for name, value in (("idVendor", "2040"), ("idProduct", "c220"), ("serial", "0013567890"),
-                                ("manufacturer", "Hauppauge"), ("product", "USB Live 2")):
+            for name, value in (
+                ("idVendor", "2040"),
+                ("idProduct", "c220"),
+                ("serial", "0013567890"),
+                ("manufacturer", "Hauppauge"),
+                ("product", "USB Live 2"),
+            ):
                 (usb / name).write_text(value + "\n")
             identity = device.hardware_identity("/dev/video3", sys_root=root)
             self.assertEqual(identity["stable_id"], "usb:2040:c220:0013567890")
-            self.assertEqual((identity["driver"], identity["usb_port"], identity["v4l2_name"]),
-                             ("em28xx", "1-4", "Hauppauge USB Live 2"))
+            self.assertEqual(
+                (identity["driver"], identity["usb_port"], identity["v4l2_name"]),
+                ("em28xx", "1-4", "Hauppauge USB Live 2"),
+            )
             (usb / "serial").unlink()
-            self.assertEqual(device.hardware_identity("/dev/video3", sys_root=root)["stable_id"],
-                             "usb:2040:c220:port-1-4")
+            self.assertEqual(
+                device.hardware_identity("/dev/video3", sys_root=root)["stable_id"], "usb:2040:c220:port-1-4"
+            )
             self.assertIsNone(device.hardware_identity("/dev/video7", sys_root=root))
 
 
 class FailureCauses(unittest.TestCase):
     def test_log_classification(self):
-        log = ("[video4linux2,v4l2 @ 0x55d] ioctl(VIDIOC_DQBUF): No such device\n"
-               "[in#0/video4linux2 @ 0x55d] Error during demuxing: No such device\n"
-               "[alsa @ 0x55e] ALSA read error: Input/output error\n")
+        log = (
+            "[video4linux2,v4l2 @ 0x55d] ioctl(VIDIOC_DQBUF): No such device\n"
+            "[in#0/video4linux2 @ 0x55d] Error during demuxing: No such device\n"
+            "[alsa @ 0x55e] ALSA read error: Input/output error\n"
+        )
         self.assertEqual([cause["kind"] for cause in device.classify_capture_failure(log)], ["device_disconnected"])
         log = "[out#0/matroska @ 0x1] Error writing trailer: No space left on device\n"
         self.assertEqual([cause["kind"] for cause in device.classify_capture_failure(log)], ["disk_full"])
@@ -88,8 +107,10 @@ class Continuation(unittest.TestCase):
             index = json.loads((first / "part.json").read_text())
             self.assertEqual(index["parts"], ["Tape 12", "Tape 12 part 2", "Tape 12 part 3"])
             link = json.loads((third / "part.json").read_text())
-            self.assertEqual((link["tape_session"], link["part"], link["continues"], link["reason"]),
-                             ("Tape 12", 3, "Tape 12 part 2", "device_disconnected"))
+            self.assertEqual(
+                (link["tape_session"], link["part"], link["continues"], link["reason"]),
+                ("Tape 12", 3, "Tape 12 part 2", "device_disconnected"),
+            )
             self.assertEqual((first / "master.mkv").read_text(), "part one")
             self.assertEqual(sorted(path.name for path in first.iterdir()), ["master.mkv", "part.json"])
 
@@ -143,11 +164,12 @@ class Inhibit(unittest.TestCase):
         self.assertIn("--what=sleep:idle", self.lines())
 
     def test_lock_is_released_when_the_app_is_killed(self):
-        code = ("import sys, time; sys.path.insert(0, sys.argv[1]);"
-                "from capture.reliability.inhibit import SuspendInhibitor;"
-                "i = SuspendInhibitor(tool=sys.argv[2]); i.acquire(); print('held', flush=True); time.sleep(60)")
-        app = subprocess.Popen([sys.executable, "-c", code, str(faults.SRC), str(self.tool)],
-                               stdout=subprocess.PIPE)
+        code = (
+            "import sys, time; sys.path.insert(0, sys.argv[1]);"
+            "from capture.reliability.inhibit import SuspendInhibitor;"
+            "i = SuspendInhibitor(tool=sys.argv[2]); i.acquire(); print('held', flush=True); time.sleep(60)"
+        )
+        app = subprocess.Popen([sys.executable, "-c", code, str(faults.SRC), str(self.tool)], stdout=subprocess.PIPE)
         self.assertEqual(app.stdout.readline().strip(), b"held")
         self.assertTrue(self.wait_for("locked"))
         app.send_signal(signal.SIGKILL)  # a crash: no clean-up code runs

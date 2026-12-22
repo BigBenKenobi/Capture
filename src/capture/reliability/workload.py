@@ -15,8 +15,8 @@ jobs run at idle CPU and disk priority, at most one runs while a tape is
 recording, and all of them are paused the moment the recording shows strain.
 """
 
-from dataclasses import dataclass
 import os
+from dataclasses import dataclass
 
 # Background job kinds, most important first.
 KINDS = ("verification", "conversion", "restoration", "thumbnail", "index")
@@ -35,6 +35,9 @@ class WorkloadPolicy:
     resume_after: float = 30.0  # calm seconds required before paused work resumes
 
 
+DEFAULT_POLICY = WorkloadPolicy()
+
+
 @dataclass(frozen=True)
 class Decision:
     max_running: int
@@ -42,7 +45,7 @@ class Decision:
     reasons: tuple = ()
 
 
-def assess_risk(health=None, load=None, cpus=None, policy=WorkloadPolicy()):
+def assess_risk(health=None, load=None, cpus=None, policy=DEFAULT_POLICY):
     """List the reasons a running recording is under strain (empty list: it is fine).
 
     ``health`` is a :class:`~capture.reliability.health.HealthSnapshot` or its dict.
@@ -54,8 +57,10 @@ def assess_risk(health=None, load=None, cpus=None, policy=WorkloadPolicy()):
         reasons.append(f"the master has not grown for {lag:.1f}s")
     if values.get("disk_level") in ("critical", "stop"):
         reasons.append("disk space is critically low")
-    if any(event.get("certainty") == "proven" and event.get("kind") != "audio_clipping"
-           for event in values.get("active_signal_events", [])):
+    if any(
+        event.get("certainty") == "proven" and event.get("kind") != "audio_clipping"
+        for event in values.get("active_signal_events", [])
+    ):
         reasons.append("the capture is reporting a fault")
     if load is None:
         try:
@@ -71,7 +76,7 @@ def assess_risk(health=None, load=None, cpus=None, policy=WorkloadPolicy()):
 class WorkloadGovernor:
     """Call :meth:`decide` regularly; apply the answer with the job runner."""
 
-    def __init__(self, policy=WorkloadPolicy()):
+    def __init__(self, policy=DEFAULT_POLICY):
         self.policy = policy
         self._calm_since = None
         self._paused = False

@@ -12,9 +12,9 @@ Frame loss is reported in two separate ways and they must not be merged:
   a still image on the tape looks like.
 """
 
+import math
 from collections import deque
 from dataclasses import asdict, dataclass, field
-import math
 
 FRAME_SECONDS = 1 / 25  # PAL
 SAMPLE_RATE = 48000
@@ -104,8 +104,9 @@ class HealthTracker:
     def _span(self, stream):
         return self._end[stream] - self._first[stream] if stream in self._first else 0.0
 
-    def snapshot(self, now, master_bytes=None, disk=None, signal=None, device_connected=None,
-                 clip_peak=32700, silence_peak=48):
+    def snapshot(
+        self, now, master_bytes=None, disk=None, signal=None, device_connected=None, clip_peak=32700, silence_peak=48
+    ):
         """``disk`` is a :class:`~capture.reliability.disk.DiskStatus`; ``signal`` a ``SignalMonitor``."""
         rate = None
         if master_bytes is not None:
@@ -128,21 +129,36 @@ class HealthTracker:
         left, right = self._peaks
         loudest = max((peak for peak in self._peaks if peak is not None), default=None)
         return HealthSnapshot(
-            elapsed_seconds=now, master_bytes=master_bytes, write_bytes_per_second=rate,
+            elapsed_seconds=now,
+            master_bytes=master_bytes,
+            write_bytes_per_second=rate,
             seconds_since_last_write=None if self._last_observed is None else max(0.0, now - self._last_observed),
             disk_free_bytes=getattr(disk, "free_bytes", None),
             recording_seconds_remaining=getattr(disk, "seconds_remaining", None),
             disk_level=getattr(disk, "level", None),
-            video_frames=self.video_frames, video_seconds=self._span(0),
-            audio_sample_pairs=pairs, audio_seconds=pairs / SAMPLE_RATE,
-            frames_per_second=fps, missing_frames=self.missing_frames,
+            video_frames=self.video_frames,
+            video_seconds=self._span(0),
+            audio_sample_pairs=pairs,
+            audio_seconds=pairs / SAMPLE_RATE,
+            frames_per_second=fps,
+            missing_frames=self.missing_frames,
             suspected_repeats=sum(1 for event in getattr(signal, "events", []) if event.kind == "frozen_video"),
             timestamp_discontinuities=self.discontinuities,
-            audio_clock_deviation_seconds=deviation, audio_video_offset_change_seconds=offset_change,
-            left_peak_dbfs=dbfs(left), right_peak_dbfs=dbfs(right),
+            audio_clock_deviation_seconds=deviation,
+            audio_video_offset_change_seconds=offset_change,
+            left_peak_dbfs=dbfs(left),
+            right_peak_dbfs=dbfs(right),
             clipping=loudest is not None and loudest >= clip_peak,
             silent=loudest is not None and loudest < silence_peak,
-            active_signal_events=[{"kind": event.kind, "severity": event.severity,
-                                   "certainty": event.detail.get("certainty"), "message": event.message,
-                                   "since": event.start} for event in active],
-            device_connected=device_connected)
+            active_signal_events=[
+                {
+                    "kind": event.kind,
+                    "severity": event.severity,
+                    "certainty": event.detail.get("certainty"),
+                    "message": event.message,
+                    "since": event.start,
+                }
+                for event in active
+            ],
+            device_connected=device_connected,
+        )

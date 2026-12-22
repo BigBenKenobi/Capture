@@ -6,13 +6,14 @@ combine several modules. All of it is synthetic. The physical versions of the
 USB, composite and power rows stay pending until run on the Fedora workstation.
 """
 
-from pathlib import Path
 import subprocess
 import tempfile
 import time
 import unittest
+from pathlib import Path
 
 import faults
+
 from capture.recovery import inspect_session, recover_session, scan_library
 from capture.reliability import disk, jobs
 from capture.reliability.device import classify_capture_failure, continuation_folder
@@ -82,7 +83,9 @@ class FailureMatrix(unittest.TestCase):
                 def free(self):
                     return budget - (session / "master.mkv").stat().st_size
 
-            policy = disk.DiskPolicy(warning_minutes=0, critical_minutes=0, reserve_bytes=reserve, stop_margin_seconds=1)
+            policy = disk.DiskPolicy(
+                warning_minutes=0, critical_minutes=0, reserve_bytes=reserve, stop_margin_seconds=1
+            )
             monitor = disk.DiskMonitor(
                 session, policy, usage=lambda _path: Usage(), initial_rate=disk.MASTER_BYTES_PER_SECOND / 8
             )

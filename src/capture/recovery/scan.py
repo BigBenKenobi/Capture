@@ -5,9 +5,9 @@ sessions that carry a recording marker. Damaged or missing metadata is reported
 as a problem on that session; it never stops the scan.
 """
 
+import time
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
-import time
 
 from ..reliability._io import read_json
 from .marker import marker_status
@@ -63,14 +63,25 @@ def inspect_session(path, now=None):
         values[name] = value
     for name in ("source.framehash", "packets.jsonl", "capture.log"):
         metadata[name] = "ok" if evidence_path(path, name).exists() else "missing"
-    problems = [f"{name} is {state}" for name, state in metadata.items()
-                if state != "ok" and (name != "tape.json" or state != "missing")]
+    problems = [
+        f"{name} is {state}"
+        for name, state in metadata.items()
+        if state != "ok" and (name != "tape.json" or state != "missing")
+    ]
     report = values["report.json"]
     marker, _ = marker_status(path)
     attempts = recovery_attempts(path)
     recovered = any(attempt.get("outcome") == "recovered" for attempt in attempts)
-    finding = Finding(str(path), "complete", "complete", master=master, metadata=metadata,
-                      problems=problems, recovered=recovered, recovery_attempts=len(attempts))
+    finding = Finding(
+        str(path),
+        "complete",
+        "complete",
+        master=master,
+        metadata=metadata,
+        problems=problems,
+        recovered=recovered,
+        recovery_attempts=len(attempts),
+    )
 
     if marker == "live":
         finding.status, finding.recording_state = "active", "recording"
@@ -79,17 +90,27 @@ def inspect_session(path, now=None):
         age = now - (path / MASTER).stat().st_mtime
     except OSError:
         age = None
-    if marker == "absent" and report is None and metadata["report.json"] == "missing" \
-            and age is not None and age < ACTIVE_GRACE_SECONDS:
+    if (
+        marker == "absent"
+        and report is None
+        and metadata["report.json"] == "missing"
+        and age is not None
+        and age < ACTIVE_GRACE_SECONDS
+    ):
         finding.status, finding.recording_state = "active", "recording"
         problems.append("master was written to moments ago; it may still be recording")
         return finding
 
     if master["state"] != "finalized":
-        problems.append({"missing": "there is no master file", "empty": "the master file is empty",
-                         "unfinalized": "the master was never finalised (the recorder stopped mid-write)",
-                         "truncated": "the master is shorter than its own header says",
-                         "not_matroska": "the master is not a readable Matroska file"}[master["state"]])
+        problems.append(
+            {
+                "missing": "there is no master file",
+                "empty": "the master file is empty",
+                "unfinalized": "the master was never finalised (the recorder stopped mid-write)",
+                "truncated": "the master is shorter than its own header says",
+                "not_matroska": "the master is not a readable Matroska file",
+            }[master["state"]]
+        )
     interrupted = master["state"] != "finalized" or marker in ("stale", "damaged")
     if marker == "stale":
         problems.append("the recorder process ended without closing the session")

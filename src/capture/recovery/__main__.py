@@ -1,13 +1,13 @@
 """List interrupted recordings in a folder, and optionally salvage them.
 
-    python -m capture.recovery ~/Videos/Capture            # report only
-    python -m capture.recovery ~/Videos/Capture --recover  # salvage into recovery/attempt-NNN/
+python -m capture.recovery ~/Videos/Capture            # report only
+python -m capture.recovery ~/Videos/Capture --recover  # salvage into recovery/attempt-NNN/
 """
 
 import argparse
 import json
-from pathlib import Path
 import sys
+from pathlib import Path
 
 from . import RecoveryRefused, recover_session, scan_library
 
@@ -16,8 +16,9 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("library", type=Path, help="Folder that holds the recording session folders")
     parser.add_argument("--recover", action="store_true", help="Salvage every session that needs it")
-    parser.add_argument("--hash-master", action="store_true",
-                        help="Also SHA-256 each master before and after (slow on long tapes)")
+    parser.add_argument(
+        "--hash-master", action="store_true", help="Also SHA-256 each master before and after (slow on long tapes)"
+    )
     parser.add_argument("--json", action="store_true", help="Print the findings as JSON")
     args = parser.parse_args(argv)
     findings = scan_library(args.library)
@@ -39,9 +40,11 @@ def main(argv=None):
             print(f"    - {problem}")
         recovery = entry.get("recovery")
         if recovery:
-            print(f"    recovery attempt {recovery.get('attempt')}: {recovery['outcome']}, "
-                  f"{recovery.get('survived_seconds', 0):.1f}s survived, "
-                  f"content check {recovery.get('content_check', 'not run')}")
+            print(
+                f"    recovery attempt {recovery.get('attempt')}: {recovery['outcome']}, "
+                f"{recovery.get('survived_seconds', 0):.1f}s survived, "
+                f"content check {recovery.get('content_check', 'not run')}"
+            )
             for line in recovery.get("problems", []) + recovery.get("unverifiable", []):
                 print(f"      - {line}")
         elif entry["needs_recovery"]:

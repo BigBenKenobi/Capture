@@ -18,7 +18,7 @@ def _size(data, position):
     if first == 0:
         raise ValueError("invalid EBML size")
     length = 8 - first.bit_length() + 1
-    raw = data[position:position + length]
+    raw = data[position : position + length]
     if len(raw) < length:
         raise ValueError("EBML size cut short")
     value = int.from_bytes(raw, "big") & ((1 << (7 * length)) - 1)
@@ -50,7 +50,7 @@ def container_state(path):
             raise ValueError("no EBML header")
         header_size, position = _size(head, 4)
         position += header_size or 0
-        if head[position:position + 4] != SEGMENT_ID:
+        if head[position : position + 4] != SEGMENT_ID:
             raise ValueError("no Segment")
         segment_size, position = _size(head, position + 4)
     except (ValueError, IndexError) as error:

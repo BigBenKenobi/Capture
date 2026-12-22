@@ -9,9 +9,9 @@ confirmed on the hardware yet; the patterns below cover the kernel's standard
 error strings and stay marked as pending hardware verification in the docs.
 """
 
-from pathlib import Path
 import re
 import stat
+from pathlib import Path
 
 from ._io import read_json, utc_now, write_json_atomic
 from .disk import classify_write_error, new_session_folder
@@ -29,8 +29,7 @@ def classify_capture_failure(log_text):
     causes = {}
     for line in str(log_text).splitlines():
         if _INPUT_LINE.search(line) and _GONE.search(line):
-            causes.setdefault("device_disconnected",
-                              "The capture device stopped responding or was unplugged.")
+            causes.setdefault("device_disconnected", "The capture device stopped responding or was unplugged.")
             continue
         storage = classify_write_error(line)
         if storage:
@@ -99,15 +98,29 @@ def hardware_identity(video_device, sys_root="/sys"):
     folder = device
     while folder != folder.parent:
         if (folder / "idVendor").exists():
-            identity.update(vendor_id=read(folder, "idVendor"), product_id=read(folder, "idProduct"),
-                            serial=read(folder, "serial"), manufacturer=read(folder, "manufacturer"),
-                            product=read(folder, "product"), usb_port=folder.name)
+            identity.update(
+                vendor_id=read(folder, "idVendor"),
+                product_id=read(folder, "idProduct"),
+                serial=read(folder, "serial"),
+                manufacturer=read(folder, "manufacturer"),
+                product=read(folder, "product"),
+                usb_port=folder.name,
+            )
             break
         folder = folder.parent
     else:
         return identity
-    identity["stable_id"] = ":".join(filter(None, ("usb", identity["vendor_id"], identity["product_id"],
-                                                   identity["serial"] or f"port-{identity['usb_port']}")))
+    identity["stable_id"] = ":".join(
+        filter(
+            None,
+            (
+                "usb",
+                identity["vendor_id"],
+                identity["product_id"],
+                identity["serial"] or f"port-{identity['usb_port']}",
+            ),
+        )
+    )
     return identity
 
 
@@ -131,7 +144,8 @@ def continuation_folder(session, reason):
     folder = new_session_folder(first.parent, f"{first.name} part {number}")
     parts.append(folder.name)
     link = {"schema": "capture.recording-part", "schema_version": 1, "tape_session": first.name}
-    write_json_atomic(folder / PART_FILE, {**link, "part": number, "continues": session.name,
-                                           "reason": reason, "created": utc_now()})
+    write_json_atomic(
+        folder / PART_FILE, {**link, "part": number, "continues": session.name, "reason": reason, "created": utc_now()}
+    )
     write_json_atomic(first / PART_FILE, {**link, "part": 1, "parts": parts})
     return folder

@@ -1,14 +1,14 @@
 import json
-import os
-from pathlib import Path
 import signal
 import subprocess
 import sys
 import tempfile
 import time
 import unittest
+from pathlib import Path
 
 import faults
+
 from capture.reliability import jobs
 from capture.reliability.health import HealthTracker
 from capture.reliability.jobs import BackgroundRunner, JobQueue, integrity_state
@@ -49,9 +49,15 @@ class Queue(unittest.TestCase):
         queue.add("verification", "/tapes/b", ["true"])
         queue.add("verification", "/tapes/a", ["true"])
         reopened = JobQueue(self.path)
-        self.assertEqual([(job.kind, job.session) for job in reopened.waiting()],
-                         [("verification", "/tapes/b"), ("verification", "/tapes/a"),
-                          ("conversion", "/tapes/a"), ("thumbnail", "/tapes/a")])
+        self.assertEqual(
+            [(job.kind, job.session) for job in reopened.waiting()],
+            [
+                ("verification", "/tapes/b"),
+                ("verification", "/tapes/a"),
+                ("conversion", "/tapes/a"),
+                ("thumbnail", "/tapes/a"),
+            ],
+        )
 
     def test_same_work_is_not_queued_twice(self):
         queue = JobQueue(self.path)
@@ -84,9 +90,17 @@ class Queue(unittest.TestCase):
         self.assertEqual(len(JobQueue(self.path).jobs), 1)
 
     def test_unknown_fields_and_bad_entries_are_tolerated(self):
-        self.path.write_text(json.dumps({"jobs": [
-            {"id": "a", "kind": "verification", "session": "/t", "argv": ["true"], "future_field": 1},
-            {"nonsense": True}, "text"]}))
+        self.path.write_text(
+            json.dumps(
+                {
+                    "jobs": [
+                        {"id": "a", "kind": "verification", "session": "/t", "argv": ["true"], "future_field": 1},
+                        {"nonsense": True},
+                        "text",
+                    ]
+                }
+            )
+        )
         queue = JobQueue(self.path)
         self.assertEqual([job.id for job in queue.jobs], ["a"])
 
@@ -102,10 +116,16 @@ class Runner(unittest.TestCase):
 
     def test_job_runs_reports_progress_and_finishes(self):
         output = self.root / "out.txt"
-        job = self.queue.add("verification", "/tapes/a", script(
-            "import sys,time\nprint('out_time_us=5000000', flush=True)\ntime.sleep(0.4)\n"
-            f"open({str(output)!r}, 'w').write('ok')\nprint('progress=end', flush=True)"),
-            outputs=[output], total_seconds=10)
+        job = self.queue.add(
+            "verification",
+            "/tapes/a",
+            script(
+                "import sys,time\nprint('out_time_us=5000000', flush=True)\ntime.sleep(0.4)\n"
+                f"open({str(output)!r}, 'w').write('ok')\nprint('progress=end', flush=True)"
+            ),
+            outputs=[output],
+            total_seconds=10,
+        )
         self.assertEqual(integrity_state(self.queue, "/tapes/a"), "pending")
         run_until(self.runner, lambda: job.progress == 0.5)
         self.assertEqual(integrity_state(self.queue, "/tapes/a"), "checking")
@@ -116,9 +136,12 @@ class Runner(unittest.TestCase):
 
     def test_failure_is_recorded_and_partial_output_removed(self):
         output = self.root / "copy.mp4"
-        job = self.queue.add("conversion", "/tapes/a", script(
-            f"import sys\nopen({str(output)!r}, 'w').write('half')\nsys.stderr.write('boom')\nsys.exit(3)"),
-            outputs=[output])
+        job = self.queue.add(
+            "conversion",
+            "/tapes/a",
+            script(f"import sys\nopen({str(output)!r}, 'w').write('half')\nsys.stderr.write('boom')\nsys.exit(3)"),
+            outputs=[output],
+        )
         run_until(self.runner, lambda: job.state == jobs.FAILED)
         self.assertFalse(output.exists())
         self.assertIn("status 3", job.message)
@@ -132,16 +155,23 @@ class Runner(unittest.TestCase):
 
     def test_runs_at_idle_priority(self):
         output = self.root / "nice.txt"
-        job = self.queue.add("verification", "/tapes/a", script(
-            f"import os\nopen({str(output)!r}, 'w').write(str(os.nice(0)))"), outputs=[output])
+        job = self.queue.add(
+            "verification",
+            "/tapes/a",
+            script(f"import os\nopen({str(output)!r}, 'w').write(str(os.nice(0)))"),
+            outputs=[output],
+        )
         run_until(self.runner, lambda: job.state == jobs.DONE)
         self.assertEqual(output.read_text(), "19")
 
     def test_concurrency_limit_and_priority_order(self):
         started = self.root / "order.txt"
         for kind in ("thumbnail", "conversion", "verification"):
-            self.queue.add(kind, "/tapes/a", script(
-                f"import time\nopen({str(started)!r}, 'a').write('{kind}\\n')\ntime.sleep(0.3)"))
+            self.queue.add(
+                kind,
+                "/tapes/a",
+                script(f"import time\nopen({str(started)!r}, 'a').write('{kind}\\n')\ntime.sleep(0.3)"),
+            )
         self.assertEqual(self.runner.poll(max_running=1), 1)
         run_until(self.runner, lambda: all(job.state == jobs.DONE for job in self.queue.jobs), max_running=1)
         self.assertEqual(started.read_text().split(), ["verification", "conversion", "thumbnail"])
@@ -165,8 +195,12 @@ class Runner(unittest.TestCase):
 
     def test_cancel_running_job(self):
         output = self.root / "partial.mp4"
-        job = self.queue.add("conversion", "/tapes/a", script(
-            f"import time\nopen({str(output)!r}, 'w').write('x')\ntime.sleep(60)"), outputs=[output])
+        job = self.queue.add(
+            "conversion",
+            "/tapes/a",
+            script(f"import time\nopen({str(output)!r}, 'w').write('x')\ntime.sleep(60)"),
+            outputs=[output],
+        )
         run_until(self.runner, output.exists)
         self.runner.cancel(job.id)
         run_until(self.runner, lambda: job.pid is None)
@@ -190,18 +224,24 @@ class InterruptedVerification(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
             output, marker = root / "decoded.framehash", root / "runs.txt"
-            code = ("import sys, time; sys.path.insert(0, sys.argv[1]);"
-                    "from capture.reliability.jobs import JobQueue, BackgroundRunner;"
-                    "q = JobQueue(sys.argv[2]);"
-                    "q.add('verification', '/tapes/a', [sys.executable, '-c', sys.argv[3]], outputs=[sys.argv[4]]);"
-                    "r = BackgroundRunner(q); r.poll(); print('running', flush=True); time.sleep(60)")
-            work = (f"import os, time\nopen({str(marker)!r}, 'a').write('run\\n')\n"
-                    f"fd = os.open({str(output)!r}, os.O_WRONLY | os.O_CREAT | os.O_EXCL)\n"  # like ffmpeg -n
-                    f"os.write(fd, b'partial')\n"
-                    f"time.sleep(60 if len(open({str(marker)!r}).readlines()) == 1 else 0)\n"
-                    f"os.write(fd, b' complete')")
-            app = subprocess.Popen([PYTHON, "-c", code, str(faults.SRC), str(root / "jobs.json"), work, str(output)],
-                                   stdout=subprocess.PIPE)
+            code = (
+                "import sys, time; sys.path.insert(0, sys.argv[1]);"
+                "from capture.reliability.jobs import JobQueue, BackgroundRunner;"
+                "q = JobQueue(sys.argv[2]);"
+                "q.add('verification', '/tapes/a', [sys.executable, '-c', sys.argv[3]], outputs=[sys.argv[4]]);"
+                "r = BackgroundRunner(q); r.poll(); print('running', flush=True); time.sleep(60)"
+            )
+            work = (
+                f"import os, time\nopen({str(marker)!r}, 'a').write('run\\n')\n"
+                f"fd = os.open({str(output)!r}, os.O_WRONLY | os.O_CREAT | os.O_EXCL)\n"  # like ffmpeg -n
+                f"os.write(fd, b'partial')\n"
+                f"time.sleep(60 if len(open({str(marker)!r}).readlines()) == 1 else 0)\n"
+                f"os.write(fd, b' complete')"
+            )
+            app = subprocess.Popen(
+                [PYTHON, "-c", code, str(faults.SRC), str(root / "jobs.json"), work, str(output)],
+                stdout=subprocess.PIPE,
+            )
             self.assertEqual(app.stdout.readline().strip(), b"running")
             deadline = time.monotonic() + 10
             while not output.exists() and time.monotonic() < deadline:
@@ -236,8 +276,13 @@ class InterruptedVerification(unittest.TestCase):
 
 class Workload(unittest.TestCase):
     def health(self, **changes):
-        return {"seconds_since_last_write": 0.1, "disk_level": "ok", "missing_frames": 0,
-                "active_signal_events": [], **changes}
+        return {
+            "seconds_since_last_write": 0.1,
+            "disk_level": "ok",
+            "missing_frames": 0,
+            "active_signal_events": [],
+            **changes,
+        }
 
     def test_idle_allows_more_than_recording(self):
         governor = WorkloadGovernor(WorkloadPolicy(max_jobs_idle=3))
@@ -247,11 +292,12 @@ class Workload(unittest.TestCase):
 
     def test_each_risk_pauses_background_work(self):
         for changes, load, word in (
-                ({"seconds_since_last_write": 3.0}, 0.1, "not grown"),
-                ({"disk_level": "critical"}, 0.1, "disk space"),
-                ({"active_signal_events": [{"kind": "write_stall", "certainty": "proven"}]}, 0.1, "fault"),
-                ({"missing_frames": 2}, 0.1, "missing"),
-                ({}, 3.9, "busy")):
+            ({"seconds_since_last_write": 3.0}, 0.1, "not grown"),
+            ({"disk_level": "critical"}, 0.1, "disk space"),
+            ({"active_signal_events": [{"kind": "write_stall", "certainty": "proven"}]}, 0.1, "fault"),
+            ({"missing_frames": 2}, 0.1, "missing"),
+            ({}, 3.9, "busy"),
+        ):
             decision = WorkloadGovernor().decide(0, True, self.health(**changes), load=load, cpus=4)
             self.assertEqual((decision.max_running, decision.pause), (0, True), word)
             self.assertTrue(any(word in reason for reason in decision.reasons), decision.reasons)

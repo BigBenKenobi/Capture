@@ -7,13 +7,13 @@ safety reserve is still free, so FFmpeg can finalise the master and the app can
 write its reports.
 """
 
-from collections import deque
-from dataclasses import asdict, dataclass
 import errno
 import os
-from pathlib import Path
 import re
 import shutil
+from collections import deque
+from dataclasses import asdict, dataclass
+from pathlib import Path
 
 # Measured on the USB-Live2: 5.78 GB per 30 minutes of PAL FFV1 + PCM.
 MASTER_BYTES_PER_SECOND = 3.2e6
@@ -27,6 +27,7 @@ STORAGE_OK, STORAGE_MISSING, STORAGE_READ_ONLY = "ok", "missing", "read_only"
 @dataclass(frozen=True)
 class DiskPolicy:
     """Thresholds, all adjustable in settings. Times are minutes of recording left."""
+
     warning_minutes: float = 30.0
     critical_minutes: float = 10.0
     # Kept free for finalising the master, the reports and the evidence files.
@@ -36,9 +37,16 @@ class DiskPolicy:
     rate_window_seconds: float = 30.0
 
     def __post_init__(self):
-        if not (self.warning_minutes >= self.critical_minutes >= 0 and self.reserve_bytes >= 0
-                and self.stop_margin_seconds >= 0 and self.rate_window_seconds > 0):
+        if not (
+            self.warning_minutes >= self.critical_minutes >= 0
+            and self.reserve_bytes >= 0
+            and self.stop_margin_seconds >= 0
+            and self.rate_window_seconds > 0
+        ):
             raise ValueError("Disk thresholds must be non-negative, with warning >= critical.")
+
+
+DEFAULT_POLICY = DiskPolicy()
 
 
 @dataclass(frozen=True)
@@ -79,31 +87,47 @@ def _existing(path):
     return path
 
 
-def preflight(folder, seconds=None, policy=DiskPolicy(), usage=shutil.disk_usage, state=storage_state):
+def preflight(folder, seconds=None, policy=DEFAULT_POLICY, usage=shutil.disk_usage, state=storage_state):
     """Check before recording starts. ``seconds`` None means "until stopped"."""
     folder = _existing(folder)
     storage = state(folder)
     if storage != STORAGE_OK:
-        message = ("The recording folder is not available. Check that the drive is connected."
-                   if storage == STORAGE_MISSING else
-                   "The recording folder is read-only. Choose a folder you can write to.")
+        message = (
+            "The recording folder is not available. Check that the drive is connected."
+            if storage == STORAGE_MISSING
+            else "The recording folder is read-only. Choose a folder you can write to."
+        )
         return DiskStatus(STOP, storage, None, None, MASTER_BYTES_PER_SECOND, None, message)
     try:
         free = usage(folder).free
     except OSError:
-        return DiskStatus(STOP, STORAGE_MISSING, None, None, MASTER_BYTES_PER_SECOND, None,
-                          "The recording folder is not available. Check that the drive is connected.")
+        return DiskStatus(
+            STOP,
+            STORAGE_MISSING,
+            None,
+            None,
+            MASTER_BYTES_PER_SECOND,
+            None,
+            "The recording folder is not available. Check that the drive is connected.",
+        )
     usable = max(0, free - policy.reserve_bytes)
     room = usable / (MASTER_BYTES_PER_SECOND * ESTIMATE_MARGIN)
     if seconds and estimate_bytes(seconds) > usable:
-        return DiskStatus(STOP, storage, free, usable, MASTER_BYTES_PER_SECOND, room,
-                          f"Not enough space: this recording needs about {estimate_bytes(seconds) / 1e9:.1f} GB "
-                          f"and {usable / 1e9:.1f} GB is available.")
+        return DiskStatus(
+            STOP,
+            storage,
+            free,
+            usable,
+            MASTER_BYTES_PER_SECOND,
+            room,
+            f"Not enough space: this recording needs about {estimate_bytes(seconds) / 1e9:.1f} GB "
+            f"and {usable / 1e9:.1f} GB is available.",
+        )
     if room <= policy.stop_margin_seconds:
-        return DiskStatus(STOP, storage, free, usable, MASTER_BYTES_PER_SECOND, room,
-                          "The disk is too full to start a recording.")
-    level = (CRITICAL if room < policy.critical_minutes * 60 else
-             WARNING if room < policy.warning_minutes * 60 else OK)
+        return DiskStatus(
+            STOP, storage, free, usable, MASTER_BYTES_PER_SECOND, room, "The disk is too full to start a recording."
+        )
+    level = CRITICAL if room < policy.critical_minutes * 60 else WARNING if room < policy.warning_minutes * 60 else OK
     message = "" if level == OK else f"Only about {room / 60:.0f} minutes of recording space is free."
     return DiskStatus(level, storage, free, usable, MASTER_BYTES_PER_SECOND, room, message)
 
@@ -115,8 +139,14 @@ class DiskMonitor:
     read-only disk.
     """
 
-    def __init__(self, folder, policy=DiskPolicy(), usage=shutil.disk_usage, state=storage_state,
-                 initial_rate=MASTER_BYTES_PER_SECOND):
+    def __init__(
+        self,
+        folder,
+        policy=DEFAULT_POLICY,
+        usage=shutil.disk_usage,
+        state=storage_state,
+        initial_rate=MASTER_BYTES_PER_SECOND,
+    ):
         self.folder, self.policy = Path(folder), policy
         self._usage, self._state = usage, state
         self._samples = deque()
@@ -148,22 +178,42 @@ class DiskMonitor:
             except OSError:
                 storage = STORAGE_MISSING
         if storage == STORAGE_MISSING:
-            status = DiskStatus(STOP, storage, None, None, self._rate, None,
-                                "The recording drive has disappeared. Recording cannot continue; "
-                                "whatever was already written is kept.")
+            status = DiskStatus(
+                STOP,
+                storage,
+                None,
+                None,
+                self._rate,
+                None,
+                "The recording drive has disappeared. Recording cannot continue; whatever was already written is kept.",
+            )
         elif storage == STORAGE_READ_ONLY:
-            status = DiskStatus(STOP, storage, free, None, self._rate, None,
-                                "The recording drive has become read-only. Recording cannot continue; "
-                                "whatever was already written is kept.")
+            status = DiskStatus(
+                STOP,
+                storage,
+                free,
+                None,
+                self._rate,
+                None,
+                "The recording drive has become read-only. Recording cannot continue; "
+                "whatever was already written is kept.",
+            )
         else:
             usable = max(0, free - policy.reserve_bytes)
             remaining = usable / self._rate
             if remaining <= policy.stop_margin_seconds:
-                level, message = STOP, ("The disk is almost full. Recording is being stopped now so the "
-                                        "master can be finished safely.")
+                level, message = (
+                    STOP,
+                    ("The disk is almost full. Recording is being stopped now so the master can be finished safely."),
+                )
             elif remaining < policy.critical_minutes * 60:
-                level, message = CRITICAL, (f"About {max(1, round(remaining / 60))} minutes of disk space left. "
-                                            "Recording will stop by itself before the disk fills.")
+                level, message = (
+                    CRITICAL,
+                    (
+                        f"About {max(1, round(remaining / 60))} minutes of disk space left. "
+                        "Recording will stop by itself before the disk fills."
+                    ),
+                )
             elif remaining < policy.warning_minutes * 60:
                 level, message = WARNING, f"About {round(remaining / 60)} minutes of disk space left."
             else:
@@ -203,8 +253,12 @@ def classify_write_error(error):
                 return kind, _EXPLANATIONS[kind]
         return None
     for line in str(error).splitlines():
-        if not re.search(r"\bwrit|(?<!de)mux|av_interleaved_write_frame|Error (opening|closing) (output )?file|"
-                         r"Could not open file", line, re.I):
+        if not re.search(
+            r"\bwrit|(?<!de)mux|av_interleaved_write_frame|Error (opening|closing) (output )?file|"
+            r"Could not open file",
+            line,
+            re.I,
+        ):
             continue
         for kind, _, pattern in _WRITE_ERRORS:
             if pattern and re.search(pattern, line):

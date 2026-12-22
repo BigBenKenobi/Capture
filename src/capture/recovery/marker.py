@@ -7,8 +7,8 @@ still being recorded and must not be touched by recovery.
 """
 
 import os
-from pathlib import Path
 import socket
+from pathlib import Path
 
 from ..reliability._io import read_json, utc_now, write_json_atomic
 
@@ -38,10 +38,19 @@ class RecordingMarker:
     def create(self, **details):
         """Write the marker. ``details`` (app version, device ids…) are stored as given."""
         pid = os.getpid()
-        write_json_atomic(self.path, {
-            "schema": "capture.recording-marker", "schema_version": 1,
-            "pid": pid, "process_start": _process_start(pid), "boot_id": _boot_id(),
-            "host": socket.gethostname(), "started": utc_now(), **details})
+        write_json_atomic(
+            self.path,
+            {
+                "schema": "capture.recording-marker",
+                "schema_version": 1,
+                "pid": pid,
+                "process_start": _process_start(pid),
+                "boot_id": _boot_id(),
+                "host": socket.gethostname(),
+                "started": utc_now(),
+                **details,
+            },
+        )
         return self
 
     def clear(self):
@@ -67,8 +76,12 @@ def marker_status(session):
     pid = value.get("pid")
     same_boot = value.get("boot_id") is None or value.get("boot_id") == _boot_id()
     same_host = value.get("host") in (None, socket.gethostname())
-    if (same_boot and same_host and isinstance(pid, int)
-            and _process_start(pid) is not None
-            and _process_start(pid) == value.get("process_start")):
+    if (
+        same_boot
+        and same_host
+        and isinstance(pid, int)
+        and _process_start(pid) is not None
+        and _process_start(pid) == value.get("process_start")
+    ):
         return "live", value
     return "stale", value
