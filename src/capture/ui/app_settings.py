@@ -15,6 +15,7 @@ from PySide6.QtGui import QKeySequence, QShortcut
 from PySide6.QtWidgets import QHBoxLayout, QPushButton, QTabWidget, QWidget
 
 from ..settings.store import SettingsError, SettingsStore
+from . import polish
 from .settings_dialog import SettingsDialog
 from .setup_dialog import SetupDialog, setup_needed
 
@@ -60,6 +61,8 @@ def install(window, store: SettingsStore | None = None) -> SettingsStore:
             existing.menu().addAction("Check this computer…", lambda: open_setup(window))
         tabs.setCornerWidget(corner, Qt.Corner.TopRightCorner)
 
+    polish.apply(window)
+
     if store.get("window.remember"):
         geometry = store.get("window.geometry")
         if geometry:
@@ -67,6 +70,27 @@ def install(window, store: SettingsStore | None = None) -> SettingsStore:
         if isinstance(tabs, QTabWidget) and 0 <= store.get("window.last_tab") < tabs.count():
             tabs.setCurrentIndex(store.get("window.last_tab"))
     return store
+
+
+def recording_settings(window) -> dict:
+    """The settings a new recording uses: display wake and the disk-space thresholds.
+
+    Returns keyword values for the recorder; empty when the window has no settings store, so
+    recording never depends on settings being readable.
+    """
+    store: SettingsStore | None = getattr(window, "store", None)
+    if store is None:
+        return {}
+    try:
+        from ..reliability.disk import DiskPolicy
+
+        policy = store.disk_policy()
+        DiskPolicy(**policy)  # refuse here, not in the recorder, if the values do not fit
+        # Plain values only: the recorder saves its arguments in session.json.
+        return {"display_awake": bool(store.get("appearance.keep_display_awake")), "disk_policy": policy}
+    except Exception as error:  # a settings problem must never stop a recording from starting
+        log.warning("Recording settings could not be applied, using defaults: %s", error)
+        return {}
 
 
 def _adopt_existing_folder(window, store: SettingsStore) -> None:

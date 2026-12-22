@@ -90,7 +90,7 @@ test "$(%{py3_test_envvars} %{python3} -m capture --version)" = "capture %{captu
 
 
 %files -f %{pyproject_files}
-%doc README.md CHANGELOG.md docs/licensing.md
+%doc README.md CHANGELOG.md docs/licensing.md docs/guide
 %{_bindir}/capture
 %{_datadir}/applications/%{app_id}.desktop
 %{_metainfodir}/%{app_id}.metainfo.xml

@@ -214,6 +214,15 @@ Retained local evidence: [review summary](/home/BigBen_Kenobi/Documents/ChatGPT/
 
 The initial launch was interrupted after roughly 21 minutes and did not finalize a shutdown report; it is retained as [incomplete evidence](/home/BigBen_Kenobi/Documents/ChatGPT/Capture/captures/synthetic-soak-30min-2026-11-21/interruption.json). The passing result above is from a fresh, continuous 30-minute run under a persistent runner, stored in `retry/`. It does not combine the two attempts. **Hardware verification remains PENDING**, with `hardware_verified: false`.
 
+## Documentation
+
+- **[User guide](docs/guide/README.md)**: installing, connecting the hardware, recording,
+  checking, recovery, calibration, tape management, restoration, viewing copies, backup,
+  troubleshooting, supported hardware and known limitations.
+- Developer documentation: [architecture](docs/architecture.md),
+  [packaging and releases](docs/packaging.md), [settings and first-run setup](docs/settings-and-setup.md),
+  [licensing](docs/licensing.md), and the engineering notes in `docs/`.
+
 ## Licence
 
 Capture is free software under the GNU General Public License, version 3 or (at your option)

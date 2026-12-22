@@ -126,6 +126,13 @@ Work for v0.3 and later goes here.
     with `docs/packaging.md` and `docs/settings-and-setup.md`.
   - Settings window (Settings button or Ctrl+,) and a first-run setup window that shows the
     checks in plain language; the window's size, position and tab are remembered.
+  - Interface polish: About box with the licence and Qt notice, keyboard shortcuts (Ctrl+R to
+    start recording, F11 full-screen preview, Ctrl+1 to 9 for tabs, F1 for the guide), names
+    and descriptions for screen readers, visible keyboard focus, a sharper preview on
+    high-DPI screens, and button colours darkened to meet WCAG AA contrast (checked by tests).
+  - The disk-space thresholds and "keep the display awake" settings now apply to recordings.
+  - User guide in `docs/guide/`: fourteen guides from quick start to known limitations,
+    installed with the RPM.
 
 ## 0.1.0 (baseline, commit ae43552)
 

@@ -1,5 +1,6 @@
 """Settings and first-run setup as the main window uses them."""
 
+import base64
 from pathlib import Path
 
 from PySide6.QtWidgets import QTabWidget
@@ -62,19 +63,26 @@ def test_capture_folder_is_not_switched_while_recording(window, tmp_path, monkey
     assert window.record.root == tmp_path / "captures"
 
 
-def test_window_size_and_tab_are_remembered(make_window, qapp, tmp_path):
+def test_window_size_and_tab_are_remembered(make_window, qapp, tmp_path, monkeypatch):
+    from capture.ui.main_window import MainWindow
+
     first = make_window()
-    first.resize(first.width(), first.height() + 60)
     first.centralWidget().setCurrentIndex(2)
     qapp.processEvents()
-    size = (first.width(), first.height())  # what the screen and the window's minimum size allowed
+    expected = bytes(first.saveGeometry().data())
     first.close()
     saved = SettingsStore.load(tmp_path / "config" / "settings.json")
-    assert saved.get("window.geometry") and saved.get("window.last_tab") == 2
+    assert saved.get("window.last_tab") == 2
+    assert base64.b64decode(saved.get("window.geometry")) == expected
 
+    # The test screen clamps window sizes, so check what is handed to Qt rather than pixels.
+    restored = []
+    monkeypatch.setattr(
+        MainWindow, "restoreGeometry", lambda self, data: restored.append(bytes(data.data())), raising=False
+    )
     second = make_window()
     assert isinstance(second.centralWidget(), QTabWidget) and second.centralWidget().currentIndex() == 2
-    assert (second.width(), second.height()) == size
+    assert restored == [expected]
 
 
 def test_window_size_is_not_remembered_when_switched_off(make_window, qapp, tmp_path):

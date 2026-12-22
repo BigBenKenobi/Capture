@@ -58,6 +58,10 @@ INPUTS = [("Composite", 0), ("S-Video", 1)]
 # path without hardware. Its recordings are marked synthetic and are never tape evidence.
 SOURCES = [("USB-Live2", "usb-live2"), ("Test signal (no hardware)", "synthetic")]
 FIELD_ORDERS = [("Bottom field first (BFF)", "bff"), ("Top field first (TFF)", "tff")]
+# Background for buttons with white text. White on this red is 4.98:1 (WCAG AA); the brighter
+# #e53935 used for thin accents such as focus rings and progress bars is only 4.0:1 under text.
+ACCENT = "#d32f2f"
+ACCENT_HOVER = "#c62828"
 
 
 # ---------------------------------------------------------------- devices
@@ -238,7 +242,9 @@ class Recorder:
             self.guard = RecordingGuard(
                 args.output, self.stop, video=None if args.synthetic else args.video,
                 audio=None if args.synthetic else args.audio, on_health=self.bridge.health.emit,
-                display_awake=getattr(args, "display_awake", False)).start()
+                display_awake=getattr(args, "display_awake", False),
+                disk_policy=(disk_guard.DiskPolicy(**args.disk_policy)
+                             if getattr(args, "disk_policy", None) else None)).start()
             self.bridge.phase.emit("recording")
             report = lifecycle.stamp_report(hardware.record(args, origin, command, ui=self, stop=self.stop))
             self.finish_guard(report)
@@ -348,9 +354,12 @@ class PreviewView(QLabel):
         image = self.image.copy(0, 0, preview.WIDTH, preview.HEIGHT - 8)
         size = self.size()
         width = min(size.width(), int(size.height() * 4 / 3))
-        self.setPixmap(QPixmap.fromImage(image).scaled(width, int(width * 3 / 4),
-                                                       Qt.AspectRatioMode.IgnoreAspectRatio,
-                                                       Qt.TransformationMode.SmoothTransformation))
+        ratio = self.devicePixelRatioF()  # sharp on high-DPI screens
+        pixmap = QPixmap.fromImage(image).scaled(int(width * ratio), int(width * 3 / 4 * ratio),
+                                                 Qt.AspectRatioMode.IgnoreAspectRatio,
+                                                 Qt.TransformationMode.SmoothTransformation)
+        pixmap.setDevicePixelRatio(ratio)
+        self.setPixmap(pixmap)
 
     def resizeEvent(self, event):
         self.redraw()
@@ -535,10 +544,10 @@ class RecordTab(QWidget):
         self.folder.setToolTip(str(self.root))
 
     def style_button(self, mode):
-        colour = {"record": "#e53935", "stop": "#3a3d44", "busy": "#2f3238"}[mode]
+        colour = {"record": ACCENT, "stop": "#3a3d44", "busy": "#2f3238"}[mode]
         self.button.setStyleSheet(f"QPushButton {{ background: {colour}; color: white; font-size: 18px;"
                                   "font-weight: 600; border-radius: 8px; }"
-                                  "QPushButton:hover { background: " + ("#ef5350" if mode == "record" else "#44474f") + "; }"
+                                  "QPushButton:hover { background: " + (ACCENT_HOVER if mode == "record" else "#44474f") + "; }"
                                   "QPushButton:disabled { color: #9a9ca3; }")
 
     def set_light(self, colour, text):
@@ -668,6 +677,8 @@ class RecordTab(QWidget):
                          field_order=self.field.currentData(), output=output, duration=self.duration,
                          stall_after=0, stall_every=60, headless=True, synthetic=self.synthetic, review_clips=False,
                          meter=True)
+        for key, value in app_settings.recording_settings(self.window()).items():
+            setattr(args, key, value)
         try:
             (output.parent).mkdir(parents=True, exist_ok=True)
         except OSError as error:
@@ -1100,8 +1111,8 @@ QPushButton { background: #2f3238; border: 1px solid #3a3d44; border-radius: 6px
 QPushButton:hover { background: #383b42; }
 QPushButton:pressed { background: #26282d; }
 QPushButton:disabled { color: #6b6d73; }
-QPushButton#primary { background: #e53935; border: none; color: white; font-weight: 600; }
-QPushButton#primary:hover { background: #ef5350; }
+QPushButton#primary { background: #d32f2f; border: none; color: white; font-weight: 600; }
+QPushButton#primary:hover { background: #c62828; }
 QListWidget { background: #202226; border: 1px solid #2a2c31; border-radius: 8px; padding: 4px; }
 QListWidget::item { padding: 8px; border-radius: 6px; }
 QListWidget::item:selected { background: #3a3d44; color: white; }

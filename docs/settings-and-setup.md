@@ -28,7 +28,7 @@ Guarantees (`capture.settings.store`, tested in `tests/unit/test_settings_store.
 | `disk` | Warning and urgent thresholds in minutes of recording left, finishing reserve |
 | `background` | Jobs while idle, jobs while recording, processor load limit |
 | `calibration` | Default calibration profile |
-| `appearance` | Theme, confirm before stopping, keep display awake, monitor audio |
+| `appearance` | Theme, keep the display awake while recording |
 | `window` | Remember size and position; the saved size, position and layout |
 
 From a terminal:
@@ -45,11 +45,19 @@ An export contains every setting except those tied to one computer's screen (win
 position). Importing applies the valid values, reports any it could not accept, and never
 changes the imported file.
 
-Status: the store, the commands and the tests are in place. The Settings window, and moving
-the app's remaining stored values (the capture folder, window size) onto this store, follow
-with the interface work.
+In the app, the **Settings** button (or Ctrl+,) opens the Settings window. Nothing is saved
+until **Save**; **Restore this page**, **Restore all defaults…**, **Import…** and **Export…**
+are along the bottom.
+
+Connected so far: folders, the disk-space thresholds and "keep the display awake" (applied to
+each new recording), window size, position and tab, and the theme (at the next start). The
+other settings are stored and validated but do not yet change what the app does; they are
+listed in `docs/guide/known-limitations.md`.
 
 ## First-run setup
+
+The first time Capture starts it shows the setup window, and **Diagnostics > Check this
+computer…** shows it again at any time. The same checks run from a terminal:
 
 `capture setup-check` answers "is this computer ready to record?" in plain language, and
 says what to do about each thing that is not. It only looks; it changes nothing.

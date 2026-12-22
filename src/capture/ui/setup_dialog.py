@@ -207,10 +207,8 @@ class SetupDialog(QDialog):
         status = checks.overall(self.results)
         if status == PROBLEM:
             count = sum(1 for result in self.results if result.status == PROBLEM)
-            self.headline.setText(
-                f"Capture is not ready to record yet. {count} thing{'s' if count != 1 else ''} below "
-                "need fixing; each one says what to do."
-            )
+            things = "1 thing below needs fixing" if count == 1 else f"{count} things below need fixing"
+            self.headline.setText(f"Capture is not ready to record yet. {things}; each one says what to do.")
             self.done_button.setText("Continue anyway")
         elif not checks.ready_to_record(self.results):
             self.headline.setText("The software is ready. Connect the capture device to finish setting up.")

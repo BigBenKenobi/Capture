@@ -112,7 +112,9 @@ Notes:
 - The AppStream metadata file itself is under CC0-1.0, which is the usual choice for that
   file and says nothing about the application's licence.
 
+The licence, the warranty disclaimer and the Qt notice are shown in the app under
+**Diagnostics > About Capture**.
+
 ## Still to do
 
-- [ ] Show the licence and the Qt notice in the app's About box (with the interface polish).
 - [ ] Confirm the exact optional restoration plugin list when that work lands.

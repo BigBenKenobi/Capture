@@ -330,9 +330,12 @@ def _settings() -> list[Setting]:
             "Theme",
             "dark is Capture's own look; system follows the desktop. Takes effect the next time Capture starts.",
         ),
-        _switch("appearance.confirm_before_stopping", True, "Ask before stopping a recording early"),
-        _switch("appearance.keep_display_awake", False, "Keep the display awake while recording"),
-        _switch("appearance.monitor_audio", False, "Play the incoming sound while recording"),
+        _switch(
+            "appearance.keep_display_awake",
+            False,
+            "Keep the display awake while recording",
+            "The computer is always kept from sleeping while recording. This also stops the screen blanking.",
+        ),
         # 6.1 window size and position
         _switch("window.remember", True, "Remember the window size and position"),
         _private("window.geometry", None, _optional(_bytes_base64), "Saved window size and position"),
