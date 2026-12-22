@@ -283,7 +283,10 @@ class GuardWithTheRealRecorder(unittest.TestCase):
             self.assertGreater(health["video_frames"], 200, detail)
             self.assertEqual((health["missing_frames"], health["timestamp_discontinuities"]), (0, 0))
             self.assertAlmostEqual(health["frames_per_second"], 25.0, delta=0.2)
-            self.assertIsNotNone(health["left_peak_dbfs"])
+            # The last meter block before shutdown can be a few samples at a zero crossing, so the
+            # final level is not asserted; the sound must simply never have been judged silent.
+            self.assertIn("left_peak_dbfs", health)
+            self.assertFalse((Path(folder) / "tape" / "evidence" / "signal-events.json").exists())
             self.assertEqual(marker_status(Path(folder) / "tape")[0], "absent")
 
     def test_low_disk_stop_still_finalises_and_passes_the_audit(self):
