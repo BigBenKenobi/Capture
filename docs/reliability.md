@@ -30,6 +30,11 @@ monitor, signal events, health numbers and device check from them, so the engine
 tests run it against the real recorder with generated input (they need FFmpeg 7.1 or newer, so they run in
 CI). The app window does not create a guard yet.
 
+One line of the engine changed for this: the master observer now writes `packets.jsonl` line by line.
+With Python 3.15's larger default buffer the file was only written every 128 KiB (about every 12 seconds),
+which made the live numbers lag and would have lost the last seconds of packet evidence in a crash. What
+is written is unchanged.
+
 "Not yet connected" means the module is complete and tested on its own, but the recorder does not call
 it yet. That step waits for the engine refactor so that the proven capture code is changed once, in a
 small reviewable pull request. Not built at all yet: the health dashboard widgets, the device picker and
