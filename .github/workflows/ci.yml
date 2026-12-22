@@ -44,7 +44,7 @@ jobs:
       - name: Install system packages
         run: >
           dnf -y -q install git tar coreutils procps-ng
-          ffmpeg-free python3 python3-pip python3-pytest python3-pyside6
+          ffmpeg-free python3 python3-pip python3-pytest python3-pyside6 python3-numpy
           v4l-utils alsa-utils dejavu-sans-fonts
       - uses: actions/checkout@v4
       - name: Record the build environment
@@ -53,7 +53,7 @@ jobs:
           {
             cat /etc/fedora-release
             python3 --version
-            rpm -q ffmpeg-free python3-pyside6 python3-pytest v4l-utils alsa-utils coreutils
+            rpm -q ffmpeg-free python3-pyside6 python3-numpy python3-pytest v4l-utils alsa-utils coreutils
             ffmpeg -hide_banner -version
             ffprobe -hide_banner -version
           } | tee ci-artifacts/environment.txt

@@ -17,7 +17,7 @@ import threading
 import time
 
 from ..metadata.atomic import write_json_atomic
-from ..recording import lifecycle
+from ..recording import lifecycle, preservation
 from . import preview_check as preview
 
 
@@ -717,15 +717,19 @@ def main(argv=None):
     write_json(args.output / "session.json", lifecycle.new_session_document({
         "arguments": vars(args), "wallclock_origin": origin, "command": command, "devices": devices,
         "synthetic": args.synthetic, "hardware_verified": False}))
+    # Versions, device identity and settings, saved first so an interrupted capture keeps them.
+    provenance_warning = preservation.capture_started(args.output, command, args, origin)
     print(f"Recording into {args.output}. Stop/Ctrl+C finalizes the master, then validates it.", flush=True)
     report = lifecycle.stamp_report(record(args, origin, command))
     write_json(args.output / "report.json", report)
     # Recording state and integrity are stored separately; neither write can fail the capture.
-    warnings = [lifecycle.recording_finished(args.output, report, args.duration),
+    warnings = [provenance_warning, lifecycle.recording_finished(args.output, report, args.duration),
                 lifecycle.checking_started(args.output)]
     print("Capture stopped. Decoding the saved master to verify its input audit and field evidence…", flush=True)
     validate_session(args, origin, report)
     warnings.append(lifecycle.checking_finished(args.output, report))
+    # Archival checksums are separate from the capture audit and never change its verdict.
+    warnings += preservation.capture_checked(args.output, report, origin)
     for warning in filter(None, warnings):
         print(warning, file=sys.stderr)
     print(f"Automatic checks: {report['automatic_checks'].upper()}. Evidence: {args.output / 'report.json'}")

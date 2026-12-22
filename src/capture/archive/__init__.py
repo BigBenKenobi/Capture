@@ -16,6 +16,7 @@ from .backup import (
     archive_state,
     backup_session,
     plan_backup,
+    refresh_working_file,
     verify_backup,
 )
 from .manifest import (
@@ -60,6 +61,7 @@ __all__ = [
     "last_verification",
     "plan_backup",
     "read_manifest",
+    "refresh_working_file",
     "total_bytes",
     "verification_due",
     "verify_backup",

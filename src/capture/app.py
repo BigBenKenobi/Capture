@@ -5,6 +5,10 @@
 ``capture record ...``      runs the command-line recorder (``capture record --help``).
 ``capture preview-check``   runs the synthetic live-preview verification.
 ``capture check-ffmpeg``    checks that FFmpeg and ffprobe have every required feature.
+``capture archive checksum|verify|backup|status ...``    archival checksums and verified
+                            backups (``capture archive --help``).
+``capture diagnostics [SESSION_FOLDER]``                 prints technical details.
+``capture diagnostics --export REPORT.zip [SESSION...]`` saves a diagnostic report.
 """
 
 import subprocess
@@ -25,9 +29,27 @@ def main(argv=None):
         return 0
     try:
         if argv[:1] == ["record"]:
+            from .diagnostics import logs
             from .engine import hardware_capture
 
+            logs.configure_logging()
+            logs.log_startup()
+            logs.install_exception_hooks()
             return hardware_capture.main(argv[1:])
+        if argv[:1] == ["archive"]:
+            from .archive import cli
+            from .diagnostics import logs
+
+            logs.configure_logging()
+            return cli.main(argv[1:])
+        if argv[:1] == ["diagnostics"]:
+            from .diagnostics.report import export_diagnostic_report, technical_details
+
+            if len(argv) >= 3 and argv[1] == "--export":
+                print(export_diagnostic_report(argv[2], argv[3:]))
+            else:
+                print(technical_details(argv[1] if len(argv) > 1 else None), end="")
+            return 0
         if argv[:1] == ["preview-check"]:
             from .engine import preview_check
 
