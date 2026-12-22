@@ -290,3 +290,17 @@ def test_a_missing_x264_is_replaced_by_openh264_and_the_tab_says_so(window, tmp_
     )
     choose(convert, "viewing-h265")
     assert "H.265" in convert.warning.text() and "RPM Fusion" in convert.warning.text()
+
+
+def test_queue_recording_returns_the_job_or_the_reason_without_a_dialog(window, tmp_path):
+    convert = window.convert
+    choose(convert, "viewing-h264", "auto")
+    unknown = tmp_path / "Tape-001"
+    make_master(unknown, 1)
+    job, reason = convert.queue_recording(unknown, start=False)
+    assert job is None and "field order" in reason and convert.jobs == []
+    choose(convert, "preservation-copy", "auto")  # Nothing is deinterlaced, so no field order is needed.
+    job, reason = convert.queue_recording(unknown, start=False)
+    assert reason == "" and convert.jobs == [job] and Path(job.source) == unknown / "master.mkv"
+    missing, reason = convert.queue_recording(tmp_path / "Tape-404", start=False)
+    assert missing is None and reason
