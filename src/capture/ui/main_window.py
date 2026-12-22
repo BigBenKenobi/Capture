@@ -40,6 +40,7 @@ from ..metadata.states import IntegrityState, RecordingState
 from ..recording import lifecycle, preservation
 from ..settings.paths import default_capture_root
 from .archive_actions import ArchiveActions
+from .calibrate_tab import CalibrateTab
 from .convert_tab import ConvertTab
 
 RESOURCES = Path(__file__).resolve().parents[1] / "resources"
@@ -815,6 +816,10 @@ class MainWindow(QMainWindow):
         tabs.addTab(self.convert, "Convert")
         self.library = LibraryTab(self.record)
         tabs.addTab(self.library, "Library")
+        self.calibrate = CalibrateTab(self.settings, lambda: self.record.root)
+        self.record.recorded.connect(lambda *_: self.calibrate.refresh_sources())
+        self.calibrate.changed.connect(self.library.refresh)
+        tabs.addTab(self.calibrate, "Calibrate")
         convert = QPushButton("Convert…")
         convert.clicked.connect(lambda: self.open_in_convert(tabs))
         self.library.layout().itemAt(1).layout().insertWidget(2, convert)
@@ -901,6 +906,7 @@ class MainWindow(QMainWindow):
             return
         self.record.shutdown()
         self.convert.shutdown()
+        self.calibrate.shutdown()
         self.library.archive.shutdown()  # A partly written backup file is removed; finished ones stay.
         event.accept()
 

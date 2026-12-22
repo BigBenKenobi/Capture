@@ -34,6 +34,7 @@ A desktop app for recording and compressing tapes, in three tabs:
 - **Record** shows the USB-Live2 picture and stereo level meters as soon as it opens. Name the tape, choose when to stop (until Stop, or a tape length such as E-180), and press Record. It records the same lossless FFV1 + PCM master as `hardware_capture.py`, with the preview stall tests switched off, and shows elapsed time, master size, free disk space and how many hours of tape still fit. After Stop it checks the master and shows pass or fail. Each session folder gets a `tape.json` with the tape name.
 - **Convert** compresses a master with FFmpeg, like a small HandBrake: presets (H.265, H.265 on NVIDIA, H.264, AV1), quality, speed, deinterlace (bwdif 50p or 25p, or keep fields with H.264), crop, denoise, audio (AAC, Opus, FLAC) and MP4 or MKV. A before/after frame previews the settings. Jobs run in a queue with progress and time left, and by default a conversion is queued after each good recording. The copy is saved next to the master, which is always kept, with the exact command in `<name>.convert.json`.
 - **Library** lists past tapes with their check result, and plays, opens or converts them.
+- **Calibrate** measures a recording: field order with a side-by-side preview, audio sync from flash or clap cues, a timeline of quality events, and device calibration profiles. See [docs/calibration.md](docs/calibration.md).
 
 ## Try the live preview
 
