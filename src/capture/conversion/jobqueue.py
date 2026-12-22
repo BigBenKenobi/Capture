@@ -24,6 +24,7 @@ from pathlib import Path
 
 from capture.conversion.command import Chapter, JobSpec
 from capture.conversion.recipe import VIDEO_ENCODERS, Recipe
+from capture.metadata import atomic
 
 KIND = "conversion-queue"
 HISTORY_KIND = "conversion-history"
@@ -47,26 +48,7 @@ def write_json_atomic(path: Path, value) -> None:
     """Write ``value`` so that ``path`` is always either the old or the new content."""
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
-    temporary = path.with_name(f".{path.name}.{os.getpid()}.{threading.get_ident()}.tmp")
-    try:
-        with open(temporary, "w", encoding="utf-8") as handle:
-            json.dump(value, handle, indent=2)
-            handle.write("\n")
-            handle.flush()
-            os.fsync(handle.fileno())
-        os.replace(temporary, path)
-    finally:
-        temporary.unlink(missing_ok=True)
-    try:
-        directory = os.open(path.parent, os.O_RDONLY)
-    except OSError:
-        return
-    try:
-        os.fsync(directory)
-    except OSError:
-        pass
-    finally:
-        os.close(directory)
+    atomic.write_json_atomic(path, value)
 
 
 def set_aside(path: Path) -> Path:
@@ -156,6 +138,8 @@ class Job:
 
     @classmethod
     def from_dict(cls, data: dict) -> Job:
+        if not isinstance(data, dict):
+            raise ValueError("job that is not a group of values")
         known = {item.name for item in fields(cls)}
         job = cls(**{key: value for key, value in data.items() if key in known})
         for name in ("id", "source", "output"):
@@ -163,6 +147,7 @@ class Job:
                 raise ValueError(f"job without a usable {name}")
         if not isinstance(job.recipe, dict) or job.state not in STATES:
             raise ValueError("job with unusable settings")
+        Recipe.from_dict(job.recipe)  # A damaged recipe is found now, not when the job runs.
         return job
 
 

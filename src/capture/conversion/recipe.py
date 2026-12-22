@@ -355,6 +355,11 @@ class Recipe:
             )
         if interlaced and not VIDEO_ENCODERS[video.codec]["lossless"] and video.codec != "libx264":
             issues.append("Keeping video interlaced needs H.264 (x264) or a lossless encoder.")
+        if interlaced and video.codec == "libx264" and self.source.field_order == "unknown":
+            issues.append(
+                "Interlaced H.264 has to state a field order, and this recording's is not known yet. "
+                "Establish it first, or deinterlace."
+            )
         if interlaced and video.scale_height:
             issues.append("Interlaced video cannot be resized vertically; deinterlace it first.")
         if video.scale_height and not video.square_pixels:

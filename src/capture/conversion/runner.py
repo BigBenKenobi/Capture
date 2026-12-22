@@ -151,8 +151,8 @@ class _Processes:
                     stdout=subprocess.PIPE,
                     stderr=log,
                     text=last,
-                    start_new_session=previous is None,
-                    process_group=self.members[0].pid if previous else None,
+                    # One process group for the whole job, so it can be frozen or stopped together.
+                    process_group=self.members[0].pid if previous else 0,
                 )
                 if previous is not None and previous.stdout is not None:
                     previous.stdout.close()
@@ -266,10 +266,10 @@ def run_spec(
 
     if not source.is_file():
         raise ConversionError(f"The master {source.name} cannot be found. Is its drive connected?")
-    if final.exists():
-        raise ConversionError(f"{final.name} already exists; it will not be replaced.")
     if final.resolve() == source.resolve() or partial.resolve() == source.resolve():
         raise ConversionError("The output would replace the master.")
+    if final.exists():
+        raise ConversionError(f"{final.name} already exists; it will not be replaced.")
     before = source_identity(source)
     missing = settings.capabilities.missing(spec.recipe, settings.qtgmc_available)
     if missing:

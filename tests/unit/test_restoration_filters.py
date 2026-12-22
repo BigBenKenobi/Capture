@@ -209,7 +209,8 @@ def test_channel_modes():
 
 def test_loudness_measurement_is_parsed_and_reused():
     log = """[Parsed_loudnorm_0 @ 0x1] \n{\n\t"input_i" : "-27.61",\n\t"input_tp" : "-4.47",\n\t"input_lra" : "18.06",
-\t"input_thresh" : "-39.20",\n\t"output_i" : "-16.58",\n\t"normalization_type" : "dynamic",\n\t"target_offset" : "0.58"\n}"""
+\t"input_thresh" : "-39.20",\n\t"output_i" : "-16.58",
+\t"normalization_type" : "dynamic",\n\t"target_offset" : "0.58"\n}"""
     measured = parse_loudness(log)
     assert measured == {
         "input_i": -27.61,

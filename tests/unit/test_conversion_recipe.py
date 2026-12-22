@@ -1,8 +1,8 @@
 """Recipes, export profiles, colour and geometry (no FFmpeg needed)."""
 
+import json
 from dataclasses import replace
 from fractions import Fraction
-import json
 
 import pytest
 

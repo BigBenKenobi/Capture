@@ -207,7 +207,7 @@ def chapters_file(chapters, start: float, duration: float) -> str:
     return "\n".join(lines) + "\n"
 
 
-def _video_encoder_options(recipe: Recipe, interlaced: bool) -> list[str]:
+def _video_encoder_options(recipe: Recipe, interlaced: bool, field_order: str = "") -> list[str]:
     video = recipe.video
     encoder = VIDEO_ENCODERS[video.codec]
     if video.codec == "copy":
@@ -220,7 +220,9 @@ def _video_encoder_options(recipe: Recipe, interlaced: bool) -> list[str]:
     if video.level:
         options += ["-level:v", video.level]
     if interlaced:
-        options += ["-flags", "+ildct+ilme"]  # Interlaced coding (x264 only; checked by Recipe.problems).
+        # Interlaced coding (x264 only; checked by Recipe.problems).  x264 takes the field order
+        # from its own option, not from the frames, so it is stated here.
+        options += ["-flags", "+ildct+ilme", "-x264-params", f"{field_order}=1"]
     if encoder["result"] == "hevc" and recipe.container == "mp4":
         options += ["-tag:v", "hvc1"]  # Lets Apple devices and most televisions play H.265 in MP4.
     return options
@@ -430,9 +432,8 @@ def build_plan(
         ]
         pix_fmt = recipe.video.pix_fmt
         tagged_order = field_order if interlaced and field_order in ("tff", "bff") else None
-    video_options += _video_encoder_options(
-        recipe, interlaced and not passthrough and not VIDEO_ENCODERS[recipe.video.codec]["lossless"]
-    )
+    lossy_interlaced = interlaced and not passthrough and not VIDEO_ENCODERS[recipe.video.codec]["lossless"]
+    video_options += _video_encoder_options(recipe, lossy_interlaced, field_order)
     if passthrough:
         video_options += ["-pix_fmt", pix_fmt]
 
