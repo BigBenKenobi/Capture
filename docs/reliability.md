@@ -186,11 +186,12 @@ signal was lost, and `automatic_checks` becomes `signal_loss`, never `pass`. The
 `"checks": "signal_loss"`. If any condition fails the report is left exactly as the engine wrote it, with a
 `signal_loss.why_not` note, and the recording fails as before. The engine is not changed.
 
-Not yet confirmed on the hardware: that a re-run of the composite-lead test now ends in this outcome, and
-that the 2 second margin suits real tape dropouts. On the hardware recording the seven gaps were at most
-0.6 s before a blue-screen event began and 0.15 s after one ended, and summed to 144 ms of the 206 ms video
-clock error. Where the other 62 ms built up has not been measured; the likely place is while the device
-had no signal, and the re-run of the check on that recording will show it (`drift_while_lost_seconds`).
+Checked against the hardware recording (2026-12-22, composite lead pulled and put back twice on the
+USB-Live2, re-run of the check on a copy of that recording): the outcome is `signal_loss` with no errors
+left. All seven gaps matched the two blue-screen events; they were at most 0.6 s before an event began and
+0.15 s after one ended, and summed to 144 ms of the 206 ms video clock error. The other 58 ms was drift
+while the signal was lost (`drift_while_lost_seconds` 0.0578), leaving 1.6 ms. Not yet checked: real tape
+dropouts, and whether the 2 second margin suits them.
 
 ## Health numbers
 
@@ -223,7 +224,13 @@ signal events and device connection.
   settings into FFmpeg's null output (no file is written), and reports how many pictures arrived or what
   went wrong (not connected, in use, no permission, too few pictures, no sound card). It proves the device
   opens and delivers frames now; it says nothing about picture quality or a tape.
-- **Continue this tape as a new part**: offered after an interrupted recording. The new session is named
+- **Continue this tape as a new part**: offered after an interrupted recording, and again after the app has
+  been closed and reopened: if the newest recording in the folder was interrupted and has no later part,
+  the Record tab says so when it opens, with the reason, and shows "Continue “<tape>” as a new part". Any
+  interrupted recording can also be chosen in the Library with **Continue tape…**, which takes it to the
+  Record tab. A finished file needs no recovery, so no Recover button is shown for it; that is correct.
+  When a recording ends by itself the result now starts with the reason in plain words ("Recording stopped:
+  The capture device stopped responding or was unplugged"). The new session is named
   `<first session> part N` and both get a small `part.json` linking them. The interrupted recording, its
   master and its evidence are not changed.
 
@@ -327,7 +334,7 @@ All pending; none can be claimed from the tests above.
 - [ ] Window close during recording: the app refuses to close, shows "Stop the recording and wait for
       the file to be finished before closing." with OK, and the recording carries on undisturbed
 - [ ] Recording timer completion
-- [ ] USB disconnection (also: capture the exact FFmpeg log lines)
+- [x] USB disconnection, 2026-12-22 on the USB-Live2: 18 s kept, file finalised, marked interrupted, disconnection event saved. FFmpeg's lines were `ioctl(VIDIOC_DQBUF): No such device`, an ALSA xrun, then `ALSA read error: No such device`, which the classifier recognises.
 - [ ] Composite lead removal and reconnection (also: tune blank and blue thresholds)
 - [ ] Audio interruption
 - [ ] Three-hour continuous PS2 capture
@@ -338,7 +345,7 @@ All pending; none can be claimed from the tests above.
 - [ ] Resource usage and memory growth assessment
 - [ ] Real disk-full run on the workstation (small test partition)
 - [ ] Audio leads out for 15 s: "The sound is silent" appears, and the meters fall (offset removal)
-- [ ] Composite lead out and back: the check ends as "Saved, but the picture signal was lost" with the right times
+- [x] Composite lead out and back: the check ends as signal loss with the right times (re-run on the 2026-12-22 recording; the on-screen wording has not been looked at on the hardware)
 - [ ] Device row: the USB-Live2 is listed with its own sound card (and a webcam, if present, is not picked)
 - [ ] Test button on the USB-Live2: working, unplugged, and while another program holds the device
 - [ ] Continue as a new part after a real USB disconnection

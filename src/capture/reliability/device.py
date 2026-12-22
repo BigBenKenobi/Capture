@@ -4,9 +4,10 @@ Nothing here is specific to the USB-Live2: devices are found through the
 generic V4L2 and ALSA entries in ``/sys`` and ``/proc``, so other V4L2 hardware
 can be added later without changing this module.
 
-The exact text FFmpeg logs when a USB capture device is unplugged has not been
-confirmed on the hardware yet; the patterns below cover the kernel's standard
-error strings and stay marked as pending hardware verification in the docs.
+The text FFmpeg logs when the USB-Live2 is unplugged was confirmed on the hardware on
+2026-12-22: ``ioctl(VIDIOC_DQBUF): No such device``, an ALSA xrun, then ``ALSA read error:
+No such device``. Other devices may word it differently; the patterns below cover the
+kernel's standard error strings.
 """
 
 import re
@@ -290,6 +291,27 @@ def check_device(device, seconds=3, channel=0, ffmpeg="ffmpeg", run=subprocess.r
 
 
 PART_FILE = "part.json"
+
+
+def tape_parts(session):
+    """``(first session folder, [part folder names])`` for the tape a session belongs to.
+
+    A session that was never continued is its own single part.
+    """
+    session = Path(session)
+    own, _ = read_json(session / PART_FILE)
+    own = own if isinstance(own, dict) else {}
+    first = session.parent / own["tape_session"] if own.get("tape_session") else session
+    index, _ = read_json(first / PART_FILE)
+    index = index if isinstance(index, dict) else {}
+    parts = [part for part in index.get("parts", []) if isinstance(part, str)] or [first.name]
+    return first, parts
+
+
+def is_last_part(session):
+    """Whether nothing has been recorded after this session as a later part of the same tape."""
+    _, parts = tape_parts(session)
+    return parts[-1] == Path(session).name
 
 
 def continuation_folder(session, reason):

@@ -757,6 +757,53 @@ class RecordTab(QWidget):
             self.set_state("idle")
             self.restart_idle()
 
+    def offer_continuation(self, session, announce=True):
+        """Offer to record the rest of an interrupted tape as a new part (also after a restart).
+
+        Returns a plain-language reason when the session cannot be continued, otherwise ``None``.
+        """
+        session = Path(session)
+        if self.state != "idle":
+            return "A recording is in progress."
+        try:
+            state = load_session(session).state
+        except (OSError, ValueError):
+            return "This recording's details cannot be read."
+        if state.recording not in (RecordingState.INTERRUPTED, RecordingState.RECOVERED):
+            return "Only a recording that was interrupted can be continued as a new part."
+        if not device_guard.is_last_part(session):
+            return "This recording already has a later part. Continue from the last part instead."
+        stored = read_json(session / "tape.json", {})
+        name = (stored.get("tape") if isinstance(stored, dict) else None) or session.name
+        report = read_json(session / "report.json", {})
+        causes = ((report.get("reliability") or {}).get("failure_causes") or []) if isinstance(report, dict) else []
+        why = causes[0]["message"] if causes else "It ended before it was stopped."
+        self.output = session
+        self.tape.setText(name)
+        self.continue_button.setText(f"Continue “{name}” as a new part")
+        self.continue_button.setVisible(True)
+        self.open_folder.setVisible(True)
+        if announce:
+            self.result.setText(
+                f"<b style='color:#ffa726'>⚠ The recording of “{html.escape(name)}” was interrupted.</b> "
+                f"{html.escape(why)} What was recorded is saved and has not been changed.<br>"
+                "When the player and the capture device are ready, press <b>Continue</b> below to record the rest "
+                "of the tape as a linked part. To record a different tape, change the name and press Record.")
+        log.info("Continuation offered for %s", session)
+        return None
+
+    def offer_latest_continuation(self):
+        """At startup: if the newest recording in the folder was interrupted, offer to continue it."""
+        if self.state != "idle" or self.output is not None:
+            return
+        try:
+            sessions = [path for path in self.root.iterdir() if (path / "session.json").is_file()]
+        except OSError:
+            return
+        if sessions:
+            newest = max(sessions, key=lambda path: (path / "session.json").stat().st_mtime)
+            self.offer_continuation(newest)
+
     def continue_recording(self):
         """Record the rest of an interrupted tape into a new, linked session."""
         if self.state != "idle" or not self.output or not self.output.exists():
@@ -981,6 +1028,7 @@ class RecordTab(QWidget):
             self.recover_button.setToolTip(f"{names}{'…' if count > 3 else ''}\nThe original files are never changed; "
                                            "what survived is copied into a separate file.")
             log.warning("Interrupted recordings found in %s: %s", self.root, names)
+        self.offer_latest_continuation()
 
     def recover_interrupted(self):
         sessions = [finding.path for finding in self.interrupted]
@@ -1049,7 +1097,7 @@ class RecordTab(QWidget):
                     "ready with Diagnostics, \"Check recordings not yet checked\".")
             if self.tape_info.get("synthetic"):
                 text += " Test signal, not a tape."
-            self.result.setText(text + self.outcome_notes(report))
+            self.result.setText(self.interruption_headline(report) + text + self.outcome_notes(report))
             self.last_report = report
             self.open_folder.setVisible(True)
             self.copy_details.setVisible(False)
@@ -1066,6 +1114,15 @@ class RecordTab(QWidget):
         self.restart_idle()
 
     @staticmethod
+    def interruption_headline(report):
+        """Say first, in plain words, why a recording ended by itself (for example: device unplugged)."""
+        causes = (report.get("reliability") or {}).get("failure_causes") or []
+        if not causes:
+            return ""
+        return (f"<b style='color:#ffa726'>⚠ Recording stopped: {html.escape(causes[0]['message'])}</b> "
+                "What was recorded up to then is saved.<br>")
+
+    @staticmethod
     def outcome_notes(report):
         text = ""
         for note in report.get("preservation_warnings", []):
@@ -1076,8 +1133,8 @@ class RecordTab(QWidget):
         reliability = report.get("reliability") or {}
         if reliability.get("disk_stop"):
             text += "<br>Recording was stopped because the disk was almost full."
-        for cause in reliability.get("failure_causes", []):
-            text += f"<br>{cause['message']}"
+        for cause in reliability.get("failure_causes", [])[1:]:  # The first is the headline.
+            text += f"<br>{html.escape(cause['message'])}"
         if reliability.get("signal_events"):
             text += (f"<br>{reliability['signal_events']} signal event"
                      f"{'s were' if reliability['signal_events'] > 1 else ' was'} noted for review.")
@@ -1146,7 +1203,7 @@ class RecordTab(QWidget):
                     "The recording is saved but has not been verified.")
             if problem:
                 text += f"<br>{html.escape(problem)}"
-        text += self.outcome_notes(report)
+        text = self.interruption_headline(report) + text + self.outcome_notes(report)
         problem_found = integrity is not IntegrityState.PASSED or signal_lost or (
             state and state.recording is RecordingState.INTERRUPTED)
         if live:
@@ -1244,6 +1301,10 @@ class MainWindow(QMainWindow):
         convert.setToolTip("Make a viewing copy of the selected recording")
         convert.clicked.connect(lambda: self.open_in_convert(tabs))
         self.library.add_action(convert)
+        resume = QPushButton("Continue tape…")
+        resume.setToolTip("Record the rest of an interrupted tape as a new part linked to the selected recording")
+        resume.clicked.connect(lambda: self.continue_from_library(tabs))
+        self.library.add_action(resume)
         self.library.edit_requested.connect(lambda path: self.open_in_edit(tabs, path))
         self.tabs = tabs
         # Desktop notifications. Never sent from an offscreen (test) session; they never block the recorder.
@@ -1372,6 +1433,18 @@ class MainWindow(QMainWindow):
             return
         tabs.setCurrentWidget(self.edit)
         self.edit.open_session(Path(path))
+
+    def continue_from_library(self, tabs):
+        """Take the selected interrupted recording to the Record tab, ready to continue as a new part."""
+        path = self.library.selected()
+        if not path:
+            QMessageBox.information(self, "Continue tape", "Select the interrupted recording first.")
+            return
+        problem = self.record.offer_continuation(path)
+        if problem:
+            QMessageBox.information(self, "Continue tape", problem)
+            return
+        tabs.setCurrentWidget(self.record)
 
     def open_in_convert(self, tabs):
         item = self.library.list.currentItem()
