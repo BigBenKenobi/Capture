@@ -41,6 +41,7 @@ from ..metadata.states import IntegrityState, RecordingState
 from ..recording import lifecycle, preservation
 from ..settings.paths import default_capture_root
 from ..notifications import Event, NotificationSettings, Notifier, default_backends
+from .calibrate_tab import CalibrateTab
 from .convert_tab import ConvertTab
 from .edit_tab import EditTab
 from .library_tab import LibraryTab
@@ -751,16 +752,20 @@ class MainWindow(QMainWindow):
         tabs = QTabWidget()
         self.record = RecordTab(self.settings)
         tabs.addTab(self.record, "Record")
-        self.queue = QueueTab(self.record)
-        tabs.addTab(self.queue, "Queue")
         self.convert = ConvertTab(self.settings, lambda: self.record.root)
         self.record.recorded.connect(self.convert.recorded)
         tabs.addTab(self.convert, "Convert")
+        self.library = LibraryTab(self.record)
+        tabs.addTab(self.library, "Library")
         self.edit = EditTab(lambda: self.record.root)
         self.record.recorded.connect(lambda *_: self.edit.refresh())
         tabs.addTab(self.edit, "Edit")
-        self.library = LibraryTab(self.record)
-        tabs.addTab(self.library, "Library")
+        self.queue = QueueTab(self.record)
+        tabs.addTab(self.queue, "Queue")
+        self.calibrate = CalibrateTab(self.settings, lambda: self.record.root)
+        self.record.recorded.connect(lambda *_: self.calibrate.refresh_sources())
+        self.calibrate.changed.connect(self.library.refresh)
+        tabs.addTab(self.calibrate, "Calibrate")
         convert = QPushButton("Convert…")
         convert.setToolTip("Make a viewing copy of the selected recording")
         convert.clicked.connect(lambda: self.open_in_convert(tabs))
@@ -890,6 +895,7 @@ class MainWindow(QMainWindow):
         self.convert.shutdown()
         self.edit.shutdown()
         self.library.shutdown()
+        self.calibrate.shutdown()
         event.accept()
 
 

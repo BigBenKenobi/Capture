@@ -1,7 +1,8 @@
 # Capture architecture
 
-Status: Milestone 1 (engineering foundation) in progress. This document describes what is
-on `main`; it is updated with each change.
+Status: Milestone 1 (engineering foundation, v0.2) is complete in the cloud; see
+[milestone-1-status.md](milestone-1-status.md) for what was verified where. This document
+describes the foundation on `main`. Later milestones document their own packages in `docs/`.
 
 ## Layout
 

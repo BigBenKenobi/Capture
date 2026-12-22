@@ -18,6 +18,7 @@ call them.
 | `capture.workflow.batch` | Tape queue, numbering, templates, parts, batch job planning |
 | `capture.notifications` | Desktop notifications and optional sound |
 | `capture.ui.edit_tab` | The Edit screen: timeline, marks, programmes, export |
+| `capture.ui.queue_tab` | The Queue screen: a stack of tapes worked through in order |
 | `capture.ui.library_tab` | The Library screen: search, sort, filter, tape details, safe removal |
 
 ## Session folder layout (version 2)
@@ -96,6 +97,13 @@ same reader the rest of the app uses. Tape details are saved to `tape.json`.
 Remove moves the folder to `.capture-trash` inside the library after the
 folder name is typed; nothing is deleted. Rebuild index rereads every folder.
 
+**Queue.** Add the tapes you are about to digitise (names, or a count for
+Tape-001, Tape-002…) and any details shared by all of them. The first waiting
+tape's name is put on the Record screen; after each recording the queue marks
+it, writes its details, tape identity and part numbers into `tape.json`, and
+fills in the next name. A tape that needs a second recording gets Add another
+part. The queue is saved in the library folder and survives restarts.
+
 Finished recordings, check results and exports raise a desktop notification
 (not in offscreen test sessions).
 
@@ -120,4 +128,4 @@ Finished recordings, check results and exports raise a desktop notification
   through the whole master once (no decoding). It is cached afterwards.
 * Sound that begins before the first exported frame is not included; sound
   that runs past the last frame of the tape is.
-* The batch tape queue (`capture.workflow.batch`) is not yet on the Record screen.
+* The Queue screen tracks recording and check results; batch conversion and batch backup are planned by `capture.workflow.batch` but are not yet started from the screen.

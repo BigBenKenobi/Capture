@@ -15,12 +15,35 @@ Status on 22 December 2026:
 | Device profiles, per-tape overrides | yes | passed | pending | n/a |
 | End-of-tape monitor | yes | passed | pending | pending |
 | Master scans and quality timeline model | yes | passed | pending | pending |
-| App screens (preview player, waveform, timeline) | not yet | n/a | n/a | n/a |
+| Calibrate tab (preview player, cue picking, timeline, profiles) | yes | passed (offscreen) | pending | pending |
+| End-of-tape controls on the Record tab | not yet | n/a | n/a | n/a |
 
 Generated clips prove that the tools measure correctly. They say nothing about a deck, a
 tape or the USB-Live2; those rows stay pending until they are run on the hardware.
 
-Until the app screens exist, everything is available from the command line:
+## The Calibrate tab
+
+Choose a recording at the top of the **Calibrate** tab (or open any video file), then:
+
+- **Field order**: the same passage plays as TFF on the left and BFF on the right, one
+  picture per field. Use Play, the speed list (down to one tenth) and the Field and Frame
+  step buttons; drag the slider to another passage. *Measure field order* runs the
+  measurement. *For this tape* overrides it for this tape only.
+- **Audio sync**: *Measure automatically* looks for flashes and clicks at the beginning,
+  middle and end. To pick cues by hand, step to the frame where the event is first seen,
+  press *This frame is the picture cue*, click the start of its sound in the waveform, and
+  *Add cue pair*; repeat near the beginning, middle and end, then *Measure from these
+  pairs*. *Save this result* stores the evidence and sets the tape's sync state. The
+  *Correction* box overrides the correction used for this tape's copies.
+- **Quality timeline**: every event on a bar and in a list. Click an event or the bar to see
+  the picture there, step between events, add bookmarks, *Scan recording* to examine a
+  finished master, and *Export report*.
+- **Device profiles**: *Save this tape's calibration* stores the tape's field order and saved
+  sync measurement in a named profile, with the device details from the recording's
+  provenance record. *Use for this device* makes that profile the flagged stand-in for
+  tapes that give no field-order verdict. Import and export share profiles between machines.
+
+The same tools are available from the command line:
 
 ```sh
 python3 -m capture.calibration self-test          # check the tools on this machine's FFmpeg

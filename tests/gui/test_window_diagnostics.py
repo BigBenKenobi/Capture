@@ -10,7 +10,10 @@ from capture.ui import main_window
 
 def test_application_starts_with_its_tabs_and_no_device(window, qapp, tmp_path):
     tabs = window.centralWidget()
-    assert [tabs.tabText(index) for index in range(tabs.count())] == ["Record", "Queue", "Convert", "Edit", "Library"]
+    names = [tabs.tabText(index) for index in range(tabs.count())]
+    assert names[:3] == ["Record", "Convert", "Library"]  # Later milestones add tabs after these.
+    assert "Calibrate" in names
+    assert "Edit" in names and "Queue" in names
     assert window.windowTitle() == "Capture"
     assert window.record.root == tmp_path / "captures"
     qapp.processEvents()
