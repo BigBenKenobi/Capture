@@ -64,16 +64,17 @@ def test_capture_folder_is_not_switched_while_recording(window, tmp_path, monkey
 
 def test_window_size_and_tab_are_remembered(make_window, qapp, tmp_path):
     first = make_window()
-    first.resize(1100, 733)
+    first.resize(first.width(), first.height() + 60)
     first.centralWidget().setCurrentIndex(2)
     qapp.processEvents()
+    size = (first.width(), first.height())  # what the screen and the window's minimum size allowed
     first.close()
     saved = SettingsStore.load(tmp_path / "config" / "settings.json")
     assert saved.get("window.geometry") and saved.get("window.last_tab") == 2
 
     second = make_window()
     assert isinstance(second.centralWidget(), QTabWidget) and second.centralWidget().currentIndex() == 2
-    assert second.height() == 733  # the offscreen test screen is narrower than the window, so only height is checked
+    assert (second.width(), second.height()) == size
 
 
 def test_window_size_is_not_remembered_when_switched_off(make_window, qapp, tmp_path):
