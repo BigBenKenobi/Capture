@@ -10,6 +10,7 @@ tests turned off, and adds a live preview while idle, level meters and disk spac
 from argparse import Namespace
 from array import array
 from datetime import datetime
+import logging
 import math
 import os
 from pathlib import Path
@@ -25,10 +26,12 @@ from PySide6.QtCore import QObject, QSettings, Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import QColor, QDesktopServices, QIcon, QImage, QPainter, QPixmap
 from PySide6.QtWidgets import (
     QApplication, QComboBox, QFileDialog, QFormLayout, QGridLayout, QGroupBox, QHBoxLayout,
-    QLabel, QLineEdit, QListWidget, QListWidgetItem, QMainWindow, QMessageBox, QPushButton,
-    QSizePolicy, QSpinBox, QTabWidget, QVBoxLayout, QWidget,
+    QLabel, QLineEdit, QListWidget, QListWidgetItem, QMainWindow, QMenu, QMessageBox, QPushButton,
+    QSizePolicy, QSpinBox, QTabWidget, QToolButton, QVBoxLayout, QWidget,
 )
 
+from ..diagnostics import logs as diagnostics_logs
+from ..diagnostics.report import export_diagnostic_report, technical_details
 from ..engine import hardware_capture as hardware
 from ..engine import preview_check as preview
 from ..metadata.session import load_session
@@ -38,6 +41,7 @@ from ..settings.paths import default_capture_root
 from .convert_tab import ConvertTab
 
 RESOURCES = Path(__file__).resolve().parents[1] / "resources"
+log = logging.getLogger("capture.ui")
 STOP_AFTER = [("Until I press Stop", 0), ("1 hour", 3600), ("2 hours (E-120)", 7200),
               ("3 hours (E-180)", 10800), ("4 hours (E-240)", 14400), ("Custom…", -1)]
 INPUTS = [("Composite", 0), ("S-Video", 1)]
@@ -191,7 +195,12 @@ class Recorder:
             hardware.validate_session(args, origin, report)
             lifecycle.checking_finished(args.output, report)
         except (RuntimeError, OSError, ValueError, subprocess.SubprocessError) as error:
+            log.error("Recording failed: %s", error)
             report.setdefault("errors", []).append(str(error))
+            report.setdefault("automatic_checks", "fail")
+        except Exception as error:  # noqa: BLE001 - report it and release the window; never hang in "recording"
+            diagnostics_logs.report_exception(type(error), error, error.__traceback__, where="the recorder thread")
+            report.setdefault("errors", []).append(f"Unexpected error: {type(error).__name__}: {error}")
             report.setdefault("automatic_checks", "fail")
         report["output"] = str(args.output)
         self.bridge.finished.emit(report)
@@ -389,6 +398,11 @@ class RecordTab(QWidget):
         self.open_folder = QPushButton("Open folder")
         self.open_folder.setVisible(False)
         self.open_folder.clicked.connect(lambda: QDesktopServices.openUrl(QUrl.fromLocalFile(str(self.output))))
+        self.copy_details = QPushButton("Copy technical details")
+        self.copy_details.setToolTip("Copy versions, the session state, errors and recent log lines to the clipboard")
+        self.copy_details.setVisible(False)
+        self.copy_details.clicked.connect(self.copy_technical_details)
+        self.last_report = {}
 
         right = QVBoxLayout()
         right.addLayout(form)
@@ -396,6 +410,7 @@ class RecordTab(QWidget):
         right.addWidget(stats)
         right.addWidget(self.result)
         right.addWidget(self.open_folder)
+        right.addWidget(self.copy_details)
         right.addStretch()
         side = QWidget()
         side.setLayout(right)
@@ -502,6 +517,7 @@ class RecordTab(QWidget):
     def toggle(self):
         if self.state == "recording":
             self.recorder.stop.request("stop button")
+            log.info("Stop requested by the operator")
             self.set_state("stopping")
             return
         name = self.tape.text().strip()
@@ -529,6 +545,8 @@ class RecordTab(QWidget):
         self.output = output
         self.result.setText("")
         self.open_folder.setVisible(False)
+        self.copy_details.setVisible(False)
+        log.info("Recording started: %s (duration %s s, input %s)", output, self.duration, self.input.currentText())
         self.set_state("starting")
         self.set_light("#ef5350", "REC")
         args = Namespace(list_devices=False, video=self.video, audio=self.audio, input=self.input.currentData(),
@@ -599,6 +617,10 @@ class RecordTab(QWidget):
         self.result.setText(text)
         self.last_report = report
         self.open_folder.setVisible(exists)
+        problem = integrity is not IntegrityState.PASSED or (state and state.recording is RecordingState.INTERRUPTED)
+        self.copy_details.setVisible(bool(problem))
+        log.log(logging.WARNING if problem else logging.INFO, "Recording finished: %s — %s; errors: %s", self.output,
+                state.summary() if state else "no session folder", report.get("errors") or "none")
         if exists:
             # "checks" keeps its old meaning for older readers: the master's integrity only.
             checks = {IntegrityState.PASSED: "pass", IntegrityState.FAILED: "fail"}.get(integrity, integrity.value)
@@ -607,6 +629,15 @@ class RecordTab(QWidget):
             self.recorded.emit(str(self.output), integrity is IntegrityState.PASSED)
         self.set_state("idle")
         self.restart_idle()
+
+    def technical_details(self):
+        session = self.output if self.output and self.output.exists() else None
+        return technical_details(session, error="\n".join(self.last_report.get("errors", [])) or None)
+
+    def copy_technical_details(self):
+        QApplication.clipboard().setText(self.technical_details())
+        self.copy_details.setText("Copied ✓")
+        QTimer.singleShot(2000, lambda: self.copy_details.setText("Copy technical details"))
 
     def busy(self):
         return self.state != "idle"
@@ -682,12 +713,20 @@ class LibraryTab(QWidget):
 
 # ---------------------------------------------------------------- window
 
+class CrashNotifier(QObject):
+    """Carries crash reports from any thread to the window's thread."""
+    crashed = Signal(str, object)
+
+
 class MainWindow(QMainWindow):
-    def __init__(self):
+    def __init__(self, settings=None):
         super().__init__()
         self.setWindowTitle("Capture")
         self.setWindowIcon(QIcon(str(RESOURCES / "capture.svg")))
-        self.settings = QSettings("Capture", "Capture")
+        self.settings = settings if settings is not None else QSettings("Capture", "Capture")
+        self.crash_notifier = CrashNotifier()
+        self.crash_notifier.crashed.connect(self.show_crash)
+        self.crash_dialog = None
         tabs = QTabWidget()
         self.record = RecordTab(self.settings)
         tabs.addTab(self.record, "Record")
@@ -699,8 +738,70 @@ class MainWindow(QMainWindow):
         convert = QPushButton("Convert…")
         convert.clicked.connect(lambda: self.open_in_convert(tabs))
         self.library.layout().itemAt(1).layout().insertWidget(2, convert)
+        self.diagnostics = QToolButton()
+        self.diagnostics.setText("Diagnostics")
+        self.diagnostics.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
+        menu = QMenu(self.diagnostics)
+        menu.addAction("Copy technical details", self.copy_technical_details)
+        menu.addAction("Export diagnostic report…", self.export_report)
+        menu.addAction("Open log folder", lambda: QDesktopServices.openUrl(
+            QUrl.fromLocalFile(str(diagnostics_logs.log_dir()))))
+        self.diagnostics.setMenu(menu)
+        tabs.setCornerWidget(self.diagnostics, Qt.Corner.TopRightCorner)
         self.setCentralWidget(tabs)
         self.resize(1100, 640)
+
+    def selected_sessions(self):
+        """Session folders worth including in a report: the last recording and the Library selection."""
+        folders = []
+        if self.record.output and self.record.output.exists():
+            folders.append(self.record.output)
+        item = self.library.list.currentItem()
+        if item and Path(item.data(Qt.ItemDataRole.UserRole)) not in folders:
+            folders.append(Path(item.data(Qt.ItemDataRole.UserRole)))
+        return folders
+
+    def copy_technical_details(self):
+        QApplication.clipboard().setText(self.record.technical_details())
+
+    def export_report(self, destination=None):
+        """Save the diagnostic zip. Returns its path, or None if the dialog was cancelled or saving failed."""
+        if not destination:
+            suggested = Path.home() / f"capture-diagnostics-{datetime.now():%Y%m%d-%H%M%S}.zip"
+            destination, _ = QFileDialog.getSaveFileName(self, "Export diagnostic report", str(suggested),
+                                                         "Zip archive (*.zip)")
+            if not destination:
+                return None
+        try:
+            saved = export_diagnostic_report(destination, self.selected_sessions())
+        except OSError as error:
+            log.error("Diagnostic report could not be saved: %s", error)
+            QMessageBox.warning(self, "Diagnostic report", f"The report could not be saved.\n\n{error}")
+            return None
+        log.info("Diagnostic report saved: %s", saved)
+        return saved
+
+    def show_crash(self, report, path):
+        """An unexpected error happened somewhere. Say so plainly; recording is not stopped by this."""
+        if self.crash_dialog is not None:
+            return  # One dialog at a time; every report is still saved and logged.
+        box = QMessageBox(self)
+        box.setIcon(QMessageBox.Icon.Critical)
+        box.setWindowTitle("Capture ran into a problem")
+        text = "Something unexpected went wrong inside Capture."
+        if self.record.busy():
+            text += " The recording is still running; let it finish or press Stop."
+        box.setText(text)
+        box.setInformativeText(f"A report was saved to:\n{path}" if path else "The report could not be saved to disk.")
+        box.setDetailedText(report)
+        copy = box.addButton("Copy technical details", QMessageBox.ButtonRole.ActionRole)
+        box.addButton(QMessageBox.StandardButton.Close)
+        copy.clicked.disconnect()  # Copying must not close the dialog.
+        copy.clicked.connect(lambda: QApplication.clipboard().setText(report + "\n" + self.record.technical_details()))
+        box.finished.connect(lambda *_: setattr(self, "crash_dialog", None))
+        box.setModal(False)
+        self.crash_dialog = box
+        box.show()
 
     def open_in_convert(self, tabs):
         item = self.library.list.currentItem()
@@ -779,9 +880,15 @@ def main():
     app.setApplicationName("Capture")
     app.setStyle("Fusion")
     app.setStyleSheet(theme())
+    diagnostics_logs.configure_logging()
+    diagnostics_logs.log_startup()
     window = MainWindow()
+    diagnostics_logs.install_exception_hooks(window.crash_notifier.crashed.emit)
     window.show()
-    return app.exec()
+    try:
+        return app.exec()
+    finally:
+        log.info("Capture closed")
 
 
 if __name__ == "__main__":
