@@ -53,6 +53,10 @@ Work for v0.3 and later goes here.
     last one is saved. A recording is never shown as checked before its check has finished, the
     check pauses if the new recording shows any strain, and an interrupted check starts again
     the next time the app runs. `python -m capture.verification <session>` runs it by hand.
+  - Capture device picker (shown when more than one device is connected, remembered by
+    hardware identity), a "Test" button that reads from the device without recording, an
+    option to keep the screen on, and "Continue this tape as a new part" after an
+    interrupted recording.
   - Failure-injection tests for all twelve scenarios in the plan. Hardware checks are pending.
 
 - Calibration tools (`capture.calibration`, Milestone 3), usable from

@@ -27,7 +27,7 @@ import time
 from PySide6.QtCore import QObject, QSettings, Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import QColor, QDesktopServices, QIcon, QImage, QPainter, QPixmap
 from PySide6.QtWidgets import (
-    QApplication, QComboBox, QFileDialog, QFormLayout, QGridLayout, QGroupBox, QHBoxLayout,
+    QApplication, QCheckBox, QComboBox, QFileDialog, QFormLayout, QGridLayout, QGroupBox, QHBoxLayout,
     QLabel, QLineEdit, QMainWindow, QMenu, QMessageBox, QPushButton,
     QSizePolicy, QSpinBox, QTabWidget, QToolButton, QVBoxLayout, QWidget,
 )
@@ -42,6 +42,7 @@ from ..metadata.states import IntegrityState, RecordingState
 from ..recording import lifecycle, preservation
 from ..recording.guard import RecordingGuard
 from ..recovery import RecoveryRefused, recover_session, scan_library
+from ..reliability import device as device_guard
 from ..reliability import disk as disk_guard
 from ..settings.paths import default_capture_root
 from ..notifications import Event, NotificationSettings, Notifier, RecordingWatch, default_backends
@@ -76,6 +77,23 @@ def find_devices():
         if match:
             audio = f"hw:CARD={match.group(1)},DEV=0"
     return video, audio
+
+
+def capture_devices():
+    """Every V4L2 capture device on this computer, each with its sound card when one was found."""
+    try:
+        return device_guard.list_capture_devices()
+    except OSError:
+        return []
+
+
+def choose_device(devices, remembered=None):
+    """Pick the device to use: the remembered one, else a USB-Live2, else the first with sound."""
+    return (device_guard.find_device(devices, stable_id=remembered, video=remembered)
+            or next((item for item in devices if "live2" in re.sub(r"[^a-z0-9]", "", f"{item.label}{item.video}".lower())),
+                    None)
+            or next((item for item in devices if item.audio), None)
+            or (devices[0] if devices else None))
 
 
 def slug(text):
@@ -194,6 +212,7 @@ class Bridge(QObject):
     preview_failed = Signal(str)
     health = Signal(object)  # reliability.health.HealthSnapshot, about twice a second
     recovered = Signal(list)  # results of salvaging interrupted recordings
+    device_tested = Signal(dict)  # result of the short no-file device test
 
 
 class Recorder:
@@ -231,7 +250,8 @@ class Recorder:
         report = {"errors": []}
         try:
             devices = hardware.preflight(args)
-            args.output.mkdir(parents=True, exist_ok=False)
+            # A continuation part's folder already exists, holding only its link to the first part.
+            args.output.mkdir(parents=True, exist_ok=bool(getattr(args, "continues", None)))
             origin = time.time()
             command = hardware.capture_command(args, origin)
             hardware.write_json(args.output / "session.json", lifecycle.new_session_document({
@@ -427,6 +447,19 @@ class RecordTab(QWidget):
         wanted = os.environ.get("CAPTURE_SOURCE") or settings.value("source", "usb-live2")
         self.source.setCurrentIndex(max(0, self.source.findData(wanted)))
         self.source.currentIndexChanged.connect(self.source_changed)
+        self.devices = []
+        self.device = QComboBox()
+        self.device.setToolTip("Which capture device to record from. Shown when more than one is connected.")
+        self.device.activated.connect(self.device_chosen)
+        self.test_device = QPushButton("Test")
+        self.test_device.setToolTip("Read from the device for three seconds without recording anything, "
+                                    "to check that picture and sound arrive.")
+        self.test_device.clicked.connect(self.run_device_test)
+        self.display_awake = QCheckBox("Keep the screen on while recording")
+        self.display_awake.setToolTip("The computer is always kept from sleeping during a recording. "
+                                      "Tick this to stop the screen blanking and locking as well.")
+        self.display_awake.setChecked(str(settings.value("display_awake", "false")).lower() == "true")
+        self.display_awake.toggled.connect(lambda on: settings.setValue("display_awake", "true" if on else "false"))
         self.input = QComboBox()
         for label, index in INPUTS:
             self.input.addItem(label, index)
@@ -447,8 +480,16 @@ class RecordTab(QWidget):
         self.end_of_tape.stop_requested.connect(self.end_of_tape_stop)
         form.addRow("End of tape", self.end_of_tape)
         form.addRow("Source", self.source)
+        device_row = QHBoxLayout()
+        device_row.addWidget(self.device, 1)
+        device_row.addWidget(self.test_device)
+        self.device_row = QWidget()
+        self.device_row.setLayout(device_row)
+        device_row.setContentsMargins(0, 0, 0, 0)
+        form.addRow("Device", self.device_row)
         form.addRow("Input", self.input)
         form.addRow("Preview fields", self.field)
+        form.addRow("", self.display_awake)
 
         self.button = QPushButton("●  Record")
         self.button.setMinimumHeight(56)
@@ -499,6 +540,12 @@ class RecordTab(QWidget):
         self.checks_label.setVisible(False)
         right.addWidget(self.checks_label)
         right.addWidget(self.recover_button)
+        self.continue_button = QPushButton("Continue this tape as a new part")
+        self.continue_button.setToolTip("Start a new recording linked to the interrupted one. "
+                                        "The interrupted recording is kept exactly as it is.")
+        self.continue_button.setVisible(False)
+        self.continue_button.clicked.connect(self.continue_recording)
+        right.addWidget(self.continue_button)
         right.addWidget(self.open_folder)
         right.addWidget(self.copy_details)
         right.addStretch()
@@ -519,6 +566,9 @@ class RecordTab(QWidget):
         self.bridge.preview_failed.connect(self.preview_failed)
         self.bridge.health.connect(self.show_health)
         self.bridge.recovered.connect(self.recovery_done)
+        self.bridge.device_tested.connect(self.device_test_done)
+        self.continue_from = None
+        self.testing_device = False
         self.last_health = None
         self.check_note = ""
         self.checks = BackgroundChecks(
@@ -532,7 +582,7 @@ class RecordTab(QWidget):
         self.tick = QTimer(self, interval=1000)
         self.tick.timeout.connect(self.refresh_disk)
         self.tick.start()
-        self.video, self.audio = find_devices()
+        self.video, self.audio = self.select_device()
         self.refresh_disk()
         self.set_state("idle")
         QTimer.singleShot(0, self.restart_idle)
@@ -584,7 +634,8 @@ class RecordTab(QWidget):
     def set_state(self, state):
         self.state = state
         recording = state in ("starting", "recording", "stopping", "checking")
-        for widget in (self.tape, self.folder, self.stop_after, self.custom, self.source, self.input, self.field):
+        for widget in (self.tape, self.folder, self.stop_after, self.custom, self.source, self.input, self.field,
+                       self.device, self.test_device, self.display_awake):
             widget.setEnabled(not recording)
         self.input.setEnabled(not recording and not self.synthetic)
         self.button.setEnabled(state in ("idle", "recording"))
@@ -595,8 +646,81 @@ class RecordTab(QWidget):
                                      "stopping": "Finishing file", "checking": "Checking master"}[state])
 
     # -- idle preview
+    def select_device(self):
+        """Refresh the device list and return ``(video, audio)`` for the chosen device, or Nones."""
+        self.devices = capture_devices()
+        remembered = self.settings.value("device_id", None)
+        chosen = choose_device(self.devices, remembered)
+        self.device.blockSignals(True)
+        self.device.clear()
+        for item in self.devices:
+            self.device.addItem(item.label + ("" if item.audio else " (no sound found)"), item.stable_id or item.video)
+        if chosen:
+            self.device.setCurrentIndex(self.devices.index(chosen))
+        self.device.blockSignals(False)
+        self.device.setVisible(len(self.devices) > 1)
+        legacy = find_devices()  # The USB-Live2 lookup proven on the hardware; kept as the first answer for it.
+        if legacy[0] and (not chosen or os.path.realpath(chosen.video) == os.path.realpath(legacy[0])):
+            self.device_row.setVisible(not self.synthetic)
+            return legacy
+        self.device_row.setVisible(bool(chosen) and not self.synthetic)
+        if not chosen:
+            return legacy
+        return chosen.video, chosen.audio
+
+    def device_chosen(self, index):
+        self.settings.setValue("device_id", self.device.itemData(index))
+        self.restart_idle()
+
+    def run_device_test(self):
+        """Read from the device for a few seconds without writing a file, and say what arrived."""
+        if self.state != "idle" or self.testing_device or not self.video:
+            return
+        self.testing_device = True
+        self.test_device.setEnabled(False)
+        self.button.setEnabled(False)
+        if self.idle:  # The preview holds the device; it comes back after the test.
+            self.idle.close()
+            self.idle = None
+        self.view.clear_frame("Testing the capture device…")
+        target = device_guard.CaptureDevice(self.device.currentText() or "Capture device", self.video, self.audio)
+        channel = self.input.currentData()
+
+        def work():
+            try:
+                result = device_guard.check_device(target, channel=channel)
+            except Exception as error:  # noqa: BLE001 - a failed test must still give the window back
+                result = {"ok": False, "frames": 0, "problems": [f"The test could not run: {error}"], "log_tail": ""}
+            self.bridge.device_tested.emit(result)
+
+        threading.Thread(target=work, daemon=True).start()
+
+    def device_test_done(self, result):
+        self.testing_device = False
+        self.test_device.setEnabled(True)
+        if result.get("ok"):
+            text = (f"<b style='color:#66bb6a'>✔ The device is working.</b> {result['frames']} pictures arrived in "
+                    "3 seconds, with sound. Nothing was recorded.")
+        else:
+            text = "<b style='color:#ffa726'>⚠ Device test found a problem.</b><br>" + "<br>".join(
+                html.escape(problem) for problem in result.get("problems") or ["No pictures arrived."])
+        log.log(logging.INFO if result.get("ok") else logging.WARNING, "Device test: %s %s", result.get("frames"),
+                result.get("problems") or "ok")
+        if self.state == "idle":
+            self.result.setText(text)
+            self.set_state("idle")
+            self.restart_idle()
+
+    def continue_recording(self):
+        """Record the rest of an interrupted tape into a new, linked session."""
+        if self.state != "idle" or not self.output or not self.output.exists():
+            return
+        self.continue_from = self.output
+        self.toggle()
+        self.continue_from = None
+
     def restart_idle(self):
-        if self.state != "idle" or self.closing:
+        if self.state != "idle" or self.closing or self.testing_device:
             return
         if self.idle:
             self.idle.close()
@@ -606,7 +730,7 @@ class RecordTab(QWidget):
             self.device_label.setText("Test signal · PAL 576i")
             self.set_light("#ffa726", "Test signal (not a tape)")
         else:
-            self.video, self.audio = find_devices()
+            self.video, self.audio = self.select_device()
             if not self.video or not self.audio:
                 self.device_label.setText("USB-Live2 not found")
                 self.set_light("#ef5350", "No capture device")
@@ -665,10 +789,19 @@ class RecordTab(QWidget):
                                          QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No)
             if answer != QMessageBox.StandardButton.Yes:
                 return
+        continues = None
+        if self.continue_from:
+            try:  # Created only now, after every check above, so a refused start leaves no empty part.
+                output = device_guard.continuation_folder(self.continue_from, "continued after an interruption")
+            except OSError as error:
+                self.result.setText(f"<b>Cannot create the next part.</b><br>{html.escape(str(error))}")
+                return
+            continues = self.continue_from.name
         if self.idle:
             self.idle.close()
             self.idle = None
         self.output = output
+        self.continue_button.setVisible(False)
         self.result.setText("")
         self.open_folder.setVisible(False)
         self.copy_details.setVisible(False)
@@ -682,7 +815,7 @@ class RecordTab(QWidget):
         args = Namespace(list_devices=False, video=self.video, audio=self.audio, input=self.input.currentData(),
                          field_order=self.field.currentData(), output=output, duration=self.duration,
                          stall_after=0, stall_every=60, headless=True, synthetic=self.synthetic, review_clips=False,
-                         meter=True)
+                         meter=True, display_awake=self.display_awake.isChecked(), continues=continues)
         try:
             (output.parent).mkdir(parents=True, exist_ok=True)
         except OSError as error:
@@ -693,6 +826,8 @@ class RecordTab(QWidget):
         self.tape_info = {"tape": name, "started": datetime.now().isoformat(timespec="seconds")}
         if self.synthetic:
             self.tape_info["synthetic"] = True
+        if continues:
+            self.tape_info["continues"] = continues
         self.started = time.monotonic()
         self.last_health = None
         self.end_of_tape.start()
@@ -850,6 +985,7 @@ class RecordTab(QWidget):
             lifecycle.write_tape(self.output, dict(
                 self.tape_info, finished=datetime.now().isoformat(timespec="seconds"), checks="pending"))
             self.checks.add(self.output)
+            self.continue_button.setVisible(load_session(self.output).state.recording is RecordingState.INTERRUPTED)
             self.saved.emit(str(self.output))
         else:
             self.show_outcome(self.output, report)
@@ -935,6 +1071,8 @@ class RecordTab(QWidget):
             self.last_report = report
             self.open_folder.setVisible(exists)
             self.copy_details.setVisible(bool(problem_found))
+            self.continue_button.setVisible(
+                bool(state and state.recording is RecordingState.INTERRUPTED and self.state != "recording"))
             self.check_note = ""
         else:
             verdict = {IntegrityState.PASSED: "passed its checks", IntegrityState.FAILED: "failed its checks"}.get(
