@@ -8,14 +8,46 @@ from capture.events import EventLog, QualityEvent, Timeline, merge_intervals, ti
 
 def agreed_document():
     """The format agreed with the live signal-loss detectors."""
-    return {"schema": "capture.signal-events", "schema_version": 1, "timebase": "master", "events": [
-        {"id": "a1", "kind": "signal_loss", "start": 12.5, "end": 14.0, "severity": "severe", "source": "detector",
-         "confidence": 0.9, "message": "No frames arrived.", "detail": {"certainty": "proven"}},
-        {"id": "a2", "kind": "blank_video", "start": 3.0, "end": None, "severity": "info", "source": "detector",
-         "confidence": 0.3, "message": "Dark picture.", "detail": {"certainty": "suspected"}},
-        {"id": "a3", "kind": "audio_clipping", "start": 20.0, "end": 20.0, "severity": "warning",
-         "source": "detector", "confidence": 1.0, "message": "Clipped.", "detail": {"certainty": "proven"}},
-    ]}
+    return {
+        "schema": "capture.signal-events",
+        "schema_version": 1,
+        "timebase": "master",
+        "events": [
+            {
+                "id": "a1",
+                "kind": "signal_loss",
+                "start": 12.5,
+                "end": 14.0,
+                "severity": "severe",
+                "source": "detector",
+                "confidence": 0.9,
+                "message": "No frames arrived.",
+                "detail": {"certainty": "proven"},
+            },
+            {
+                "id": "a2",
+                "kind": "blank_video",
+                "start": 3.0,
+                "end": None,
+                "severity": "info",
+                "source": "detector",
+                "confidence": 0.3,
+                "message": "Dark picture.",
+                "detail": {"certainty": "suspected"},
+            },
+            {
+                "id": "a3",
+                "kind": "audio_clipping",
+                "start": 20.0,
+                "end": 20.0,
+                "severity": "warning",
+                "source": "detector",
+                "confidence": 1.0,
+                "message": "Clipped.",
+                "detail": {"certainty": "proven"},
+            },
+        ],
+    }
 
 
 class EventFormat(unittest.TestCase):
@@ -48,11 +80,17 @@ class EventFormat(unittest.TestCase):
         self.assertEqual(next(e for e in saved["events"] if e["id"] == "n1")["future_field"], [1, 2])
 
     def test_damaged_entries_are_skipped_and_reported(self):
-        log = EventLog.from_dict({"events": [
-            {"kind": "signal_loss"}, "nonsense", {"kind": "bookmark", "start": "soon"},
-            {"kind": "signal_loss", "start": float("nan")},
-            {"kind": "signal_loss", "start": 5, "end": 2, "severity": "apocalyptic", "confidence": 7},
-        ]})
+        log = EventLog.from_dict(
+            {
+                "events": [
+                    {"kind": "signal_loss"},
+                    "nonsense",
+                    {"kind": "bookmark", "start": "soon"},
+                    {"kind": "signal_loss", "start": float("nan")},
+                    {"kind": "signal_loss", "start": 5, "end": 2, "severity": "apocalyptic", "confidence": 7},
+                ]
+            }
+        )
         self.assertEqual(len(log), 1)
         self.assertEqual(len(log.problems), 4)
         event = log.events[0]
@@ -91,16 +129,24 @@ class TimelineBehaviour(unittest.TestCase):
         target = session / "evidence" if evidence_folder else session
         target.mkdir(exist_ok=True)
         (target / "signal-events.json").write_text(json.dumps(agreed_document()))
-        EventLog([QualityEvent("timestamp_discontinuity", 8.0, 8.12, "severe", "master_scan", 1.0, "Gap.",
-                               {"certainty": "proven"})], timebase="master").save(target / "quality-events.json")
+        EventLog(
+            [
+                QualityEvent(
+                    "timestamp_discontinuity", 8.0, 8.12, "severe", "master_scan", 1.0, "Gap.", {"certainty": "proven"}
+                )
+            ],
+            timebase="master",
+        ).save(target / "quality-events.json")
         return session
 
     def test_merges_sources_from_new_and_old_layouts(self):
         for evidence_folder in (True, False):
             with TemporaryDirectory() as folder:
                 timeline = Timeline(self.session(folder, evidence_folder))
-                self.assertEqual([event.kind for event in timeline.events()],
-                                 ["blank_video", "timestamp_discontinuity", "signal_loss", "audio_clipping"])
+                self.assertEqual(
+                    [event.kind for event in timeline.events()],
+                    ["blank_video", "timestamp_discontinuity", "signal_loss", "audio_clipping"],
+                )
                 self.assertEqual(timeline.summary()["signal_quality"], "severe_problems")
                 self.assertEqual(timeline.problems, [])
 

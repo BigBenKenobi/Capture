@@ -13,10 +13,10 @@ from __future__ import annotations
 import json
 import math
 import subprocess
+from collections.abc import Iterator
 from dataclasses import dataclass
 from fractions import Fraction
 from pathlib import Path
-from typing import Iterator
 
 import numpy as np
 
@@ -31,16 +31,16 @@ class MediaError(RuntimeError):
 @dataclass(frozen=True)
 class MediaInfo:
     path: Path
-    duration: float            # Seconds of video.
+    duration: float  # Seconds of video.
     fps: Fraction
     width: int
     height: int
-    video_start: float         # Container timestamp of the first video frame.
+    video_start: float  # Container timestamp of the first video frame.
     audio_start: float | None  # Container timestamp of the first audio sample.
     format_start: float
     sample_rate: int | None
     channels: int | None
-    field_order_tag: str       # What the container claims; evidence, not proof.
+    field_order_tag: str  # What the container claims; evidence, not proof.
 
     @property
     def has_audio(self) -> bool:
@@ -63,7 +63,10 @@ def probe(path) -> MediaInfo:
     try:
         output = subprocess.run(
             [FFPROBE, "-v", "error", "-show_streams", "-show_format", "-of", "json", str(path)],
-            capture_output=True, check=True, timeout=60).stdout
+            capture_output=True,
+            check=True,
+            timeout=60,
+        ).stdout
     except FileNotFoundError as error:
         raise MediaError("ffprobe was not found. Install FFmpeg to analyse recordings.") from error
     except subprocess.CalledProcessError as error:
@@ -93,13 +96,18 @@ def probe(path) -> MediaInfo:
     if duration <= 0:
         duration = max(0.0, _number(container.get("duration")) - (video_start - format_start))
     return MediaInfo(
-        path=path, duration=duration, fps=fps, width=int(video["width"]), height=int(video["height"]),
+        path=path,
+        duration=duration,
+        fps=fps,
+        width=int(video["width"]),
+        height=int(video["height"]),
         video_start=video_start,
         audio_start=_number(audio.get("start_time"), format_start) if audio else None,
         format_start=format_start,
         sample_rate=int(audio["sample_rate"]) if audio else None,
         channels=int(audio["channels"]) if audio else None,
-        field_order_tag=str(video.get("field_order", "unknown")))
+        field_order_tag=str(video.get("field_order", "unknown")),
+    )
 
 
 @dataclass(frozen=True)
@@ -109,7 +117,7 @@ class Window:
     first_frame: int
     frames: int
     fps: Fraction
-    seek: float          # Value for ffmpeg's input -ss.
+    seek: float  # Value for ffmpeg's input -ss.
     audio_origin: float  # Master-timeline time of the first decoded audio sample.
 
     @property
@@ -148,8 +156,7 @@ def _stream(command: list[str], size: int, what: str) -> Iterator[bytes]:
     that fails is reported instead of being mistaken for a short recording.
     """
     try:
-        process = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                                   stdin=subprocess.DEVNULL)
+        process = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE, stdin=subprocess.DEVNULL)
     except FileNotFoundError as error:
         raise MediaError("ffmpeg was not found. Install FFmpeg to analyse recordings.") from error
     finished = False
@@ -172,8 +179,13 @@ def _stream(command: list[str], size: int, what: str) -> Iterator[bytes]:
             raise MediaError(f"FFmpeg could not decode {what}: {errors[-500:] or 'unknown error'}")
 
 
-def read_frames(info: MediaInfo, span: Window | None = None, width: int | None = None,
-                height: int | None = None, pixel_format: str = "gray") -> Iterator[np.ndarray]:
+def read_frames(
+    info: MediaInfo,
+    span: Window | None = None,
+    width: int | None = None,
+    height: int | None = None,
+    pixel_format: str = "gray",
+) -> Iterator[np.ndarray]:
     """Decode frames as arrays: ``(height, width)`` for gray, ``(3, height, width)`` for yuv444p.
 
     Scaling horizontally keeps every scan line, so fields stay separable. Only pass
@@ -190,8 +202,21 @@ def read_frames(info: MediaInfo, span: Window | None = None, width: int | None =
     command = [FFMPEG, "-v", "error", "-nostdin"]
     if span.seek > 0:
         command += ["-ss", f"{span.seek:.6f}"]
-    command += ["-i", str(info.path), "-map", "0:v:0", "-frames:v", str(span.frames), "-vf", ",".join(filters),
-                "-fps_mode", "passthrough", "-f", "rawvideo", "pipe:1"]
+    command += [
+        "-i",
+        str(info.path),
+        "-map",
+        "0:v:0",
+        "-frames:v",
+        str(span.frames),
+        "-vf",
+        ",".join(filters),
+        "-fps_mode",
+        "passthrough",
+        "-f",
+        "rawvideo",
+        "pipe:1",
+    ]
     planes = 3 if pixel_format == "yuv444p" else 1
     size = out_width * out_height * planes
     for data in _stream(command, size, f"video from {info.path.name}"):
@@ -214,14 +239,27 @@ def read_audio(info: MediaInfo, span: Window | None = None, block_seconds: float
     command = [FFMPEG, "-v", "error", "-nostdin"]
     if span.seek > 0:
         command += ["-ss", f"{span.seek:.6f}"]
-    command += ["-i", str(info.path), "-map", "0:a:0", "-t", f"{span.length + 0.5 / float(span.fps):.6f}",
-                "-af", "aresample=async=1:first_pts=0", "-c:a", "pcm_s16le", "-f", "s16le", "pipe:1"]
+    command += [
+        "-i",
+        str(info.path),
+        "-map",
+        "0:a:0",
+        "-t",
+        f"{span.length + 0.5 / float(span.fps):.6f}",
+        "-af",
+        "aresample=async=1:first_pts=0",
+        "-c:a",
+        "pcm_s16le",
+        "-f",
+        "s16le",
+        "pipe:1",
+    ]
     width = info.channels * 2
 
     def blocks(samples_per_block):
         position = 0
         for data in _stream(command, samples_per_block * width, f"audio from {info.path.name}"):
-            data = data[:len(data) - len(data) % width]
+            data = data[: len(data) - len(data) % width]
             if data:
                 block = np.frombuffer(data, dtype=np.int16).reshape(-1, info.channels)
                 yield span.audio_origin + position / info.sample_rate, block

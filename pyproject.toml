@@ -9,7 +9,8 @@ description = "Analogue video digitisation, preservation and tape management for
 readme = "README.md"
 requires-python = ">=3.11"
 # FFmpeg, ffprobe, coreutils (stdbuf), v4l-utils and alsa-utils are system packages; see README.
-dependencies = []
+# NumPy does the picture and sound measurements in capture.calibration (python3-numpy on Fedora).
+dependencies = ["numpy>=1.24"]
 
 [project.optional-dependencies]
 # Fedora ships PySide6 as python3-pyside6; pip users install this extra instead.

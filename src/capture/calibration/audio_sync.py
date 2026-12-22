@@ -26,8 +26,9 @@ from __future__ import annotations
 
 import datetime
 import math
+from collections.abc import Iterable, Sequence
 from dataclasses import asdict, dataclass, field
-from typing import Any, Iterable, Sequence
+from typing import Any
 
 import numpy as np
 
@@ -35,14 +36,14 @@ from . import media
 
 CONDITIONS = ("constant", "drift", "discontinuous", "unknown")
 
-JUMP_THRESHOLD_MS = 15.0   # A sustained step in offset at least this large is a discontinuity.
+JUMP_THRESHOLD_MS = 15.0  # A sustained step in offset at least this large is a discontinuity.
 DRIFT_MEANINGFUL_MS = 10.0  # Drift smaller than this over the whole recording is reported as constant.
 
 
 @dataclass(frozen=True)
 class SyncTolerance:
     early_ms: float = 40.0  # Audio may lead the picture by this much.
-    late_ms: float = 60.0   # Audio may trail the picture by this much.
+    late_ms: float = 60.0  # Audio may trail the picture by this much.
     source: str = "EBU R37 default"
 
     def allows(self, offset_ms: float) -> bool:
@@ -51,10 +52,10 @@ class SyncTolerance:
 
 @dataclass(frozen=True)
 class CuePair:
-    video_time: float        # Seconds on the master timeline.
+    video_time: float  # Seconds on the master timeline.
     audio_time: float
-    source: str = "auto"     # "auto" or "manual".
-    window: str = ""         # "beginning", "middle", "end" or a custom label.
+    source: str = "auto"  # "auto" or "manual".
+    window: str = ""  # "beginning", "middle", "end" or a custom label.
 
     @property
     def offset_ms(self) -> float:
@@ -62,27 +63,33 @@ class CuePair:
         return (self.audio_time - self.video_time) * 1000.0
 
     def to_dict(self) -> dict[str, Any]:
-        return {"video_time": self.video_time, "audio_time": self.audio_time,
-                "offset_ms": round(self.offset_ms, 3), "source": self.source, "window": self.window}
+        return {
+            "video_time": self.video_time,
+            "audio_time": self.audio_time,
+            "offset_ms": round(self.offset_ms, 3),
+            "source": self.source,
+            "window": self.window,
+        }
 
 
 @dataclass
 class SyncMeasurement:
-    condition: str = "unknown"            # One of CONDITIONS.
-    verdict: str = "unverified"           # "verified", "correction_required" or "unverified".
+    condition: str = "unknown"  # One of CONDITIONS.
+    verdict: str = "unverified"  # "verified", "correction_required" or "unverified".
     explanation: str = "No cue pairs were measured."
     pair_count: int = 0
-    offset_ms: float | None = None        # Offset at the start of the recording (fit intercept).
-    offset_end_ms: float | None = None    # Fitted offset at the end of the recording.
+    offset_ms: float | None = None  # Offset at the start of the recording (fit intercept).
+    offset_end_ms: float | None = None  # Fitted offset at the end of the recording.
     offset_uncertainty_ms: float | None = None
     drift_ppm: float | None = None
     drift_ms_per_hour: float | None = None
     drift_over_recording_ms: float | None = None
     drift_uncertainty_ms: float | None = None  # ± on drift_over_recording_ms.
-    scatter_ms: float | None = None       # Robust spread of the pairs around the fit.
+    scatter_ms: float | None = None  # Robust spread of the pairs around the fit.
     confidence: float = 0.0
-    confidence_label: str = "none"        # "high", "medium", "low" or "none".
-    span_seconds: float = 0.0             # First to last cue.
+    confidence_label: str = "none"  # "high", "medium", "low" or "none".
+    span_seconds: float = 0.0  # First to last cue.
+    covers_recording: bool = False  # Cues span at least half the recording, so drift is bounded.
     duration_seconds: float | None = None
     video_resolution_ms: float | None = None  # How finely a video cue can be placed in time.
     discontinuities: list[dict[str, float]] = field(default_factory=list)
@@ -96,16 +103,20 @@ class SyncMeasurement:
     def to_dict(self) -> dict[str, Any]:
         value = asdict(self)
         value["pairs"] = [pair.to_dict() for pair in self.pairs]
-        return {"schema": "capture.audio-sync-measurement", "schema_version": 1,
-                "sign_convention": "offset_ms = audio cue time - video cue time; positive means late audio",
-                **value}
+        return {
+            "schema": "capture.audio-sync-measurement",
+            "schema_version": 1,
+            "sign_convention": "offset_ms = audio cue time - video cue time; positive means late audio",
+            **value,
+        }
 
 
 # Cue detection ------------------------------------------------------------------------------
 
 
-def detect_video_cues(times: Sequence[float], levels: Sequence[float], minimum_gap: float = 0.2,
-                      minimum_rise: float = 20.0) -> list[float]:
+def detect_video_cues(
+    times: Sequence[float], levels: Sequence[float], minimum_gap: float = 0.2, minimum_rise: float = 20.0
+) -> list[float]:
     """Times at which the picture brightness jumps up (a flash, a clapper lamp).
 
     ``levels`` is mean brightness (0-255) per picture. A recording without a clear flash
@@ -128,8 +139,9 @@ def detect_video_cues(times: Sequence[float], levels: Sequence[float], minimum_g
     return cues
 
 
-def detect_audio_cues(samples: np.ndarray, sample_rate: int, origin: float = 0.0,
-                      minimum_gap: float = 0.2) -> list[float]:
+def detect_audio_cues(
+    samples: np.ndarray, sample_rate: int, origin: float = 0.0, minimum_gap: float = 0.2
+) -> list[float]:
     """Times at which a sharp sound starts (a click, a clap), to the sample.
 
     Sound that never rises well clear of its own background returns no cues.
@@ -155,14 +167,15 @@ def detect_audio_cues(samples: np.ndarray, sample_rate: int, origin: float = 0.0
     cues = []
     for index in firsts:
         # Walk back to where the sound first left the background, up to 5 ms earlier.
-        lead = level[max(0, index - reach):index + 1]
+        lead = level[max(0, index - reach) : index + 1]
         onset = index - (len(lead) - 1) + int(np.argmax(lead >= quiet))
         cues.append(origin + onset / sample_rate)
     return cues
 
 
-def pair_cues(video: Sequence[float], audio: Sequence[float], maximum_offset: float = 1.0,
-              window: str = "") -> tuple[list[CuePair], int, int]:
+def pair_cues(
+    video: Sequence[float], audio: Sequence[float], maximum_offset: float = 1.0, window: str = ""
+) -> tuple[list[CuePair], int, int]:
     """Match each flash with its sound. Returns ``(pairs, unpaired video, unpaired audio)``.
 
     A cue only pairs with a partner closer than ``maximum_offset`` and closer than half the
@@ -174,8 +187,11 @@ def pair_cues(video: Sequence[float], audio: Sequence[float], maximum_offset: fl
         limit = min(limit, 0.45 * float(np.min(np.diff(video))))
     pairs, used = [], set()
     for cue in video:
-        candidates = [(abs(sound - cue), position) for position, sound in enumerate(audio)
-                      if position not in used and abs(sound - cue) <= limit]
+        candidates = [
+            (abs(sound - cue), position)
+            for position, sound in enumerate(audio)
+            if position not in used and abs(sound - cue) <= limit
+        ]
         if candidates:
             _, position = min(candidates)
             used.add(position)
@@ -203,8 +219,9 @@ def _slope(times: np.ndarray, offsets: np.ndarray) -> float:
     return float(np.median((offsets[second] - offsets[first])[usable] / spans[usable])) if usable.any() else 0.0
 
 
-def find_discontinuities(times: np.ndarray, offsets: np.ndarray, threshold_ms: float = JUMP_THRESHOLD_MS,
-                         slope: float = 0.0) -> list[dict[str, float]]:
+def find_discontinuities(
+    times: np.ndarray, offsets: np.ndarray, threshold_ms: float = JUMP_THRESHOLD_MS, slope: float = 0.0
+) -> list[dict[str, float]]:
     """Sustained steps in the offset beyond what steady drift (``slope``, ms per second) explains.
 
     A single stray pair is not a step, and neither is the gradual change between two
@@ -215,41 +232,67 @@ def find_discontinuities(times: np.ndarray, offsets: np.ndarray, threshold_ms: f
     count = len(times)
     index = 1
     while index < count - 1:
-        before = offsets[max(0, index - 3):index + 1]
-        after = offsets[index + 1:index + 4]
+        before = offsets[max(0, index - 3) : index + 1]
+        after = offsets[index + 1 : index + 4]
         if len(before) >= 2 and len(after) >= 2:
             step = float(np.median(after) - np.median(before))
             noise = max(_mad(np.diff(offsets)), 1.0)
-            if abs(step) >= max(threshold_ms, 4 * noise) and abs(offsets[index + 1] - offsets[index]) >= 0.6 * abs(step):
-                jumps.append({"after_seconds": float(times[index]), "before_seconds": float(times[index + 1]),
-                              "jump_ms": round(step, 3)})
+            if abs(step) >= max(threshold_ms, 4 * noise) and abs(offsets[index + 1] - offsets[index]) >= 0.6 * abs(
+                step
+            ):
+                jumps.append(
+                    {
+                        "after_seconds": float(times[index]),
+                        "before_seconds": float(times[index + 1]),
+                        "jump_ms": round(step, 3),
+                    }
+                )
                 index += 2
                 continue
         index += 1
     return jumps
 
 
-def measure(pairs: Iterable[CuePair], duration: float | None = None, tolerance: SyncTolerance | None = None,
-            video_resolution_ms: float | None = None, unpaired_video: int = 0,
-            unpaired_audio: int = 0) -> SyncMeasurement:
+def measure(
+    pairs: Iterable[CuePair],
+    duration: float | None = None,
+    tolerance: SyncTolerance | None = None,
+    video_resolution_ms: float | None = None,
+    unpaired_video: int = 0,
+    unpaired_audio: int = 0,
+) -> SyncMeasurement:
     """Turn cue pairs into offset, drift and discontinuity figures with honest confidence."""
     tolerance = tolerance or SyncTolerance()
     pairs = sorted(pairs, key=lambda pair: pair.video_time)
-    result = SyncMeasurement(pairs=pairs, pair_count=len(pairs), duration_seconds=duration, tolerance=tolerance,
-                             video_resolution_ms=video_resolution_ms, unpaired_video_cues=unpaired_video,
-                             unpaired_audio_cues=unpaired_audio,
-                             measured_at=datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds"))
+    result = SyncMeasurement(
+        pairs=pairs,
+        pair_count=len(pairs),
+        duration_seconds=duration,
+        tolerance=tolerance,
+        video_resolution_ms=video_resolution_ms,
+        unpaired_video_cues=unpaired_video,
+        unpaired_audio_cues=unpaired_audio,
+        measured_at=datetime.datetime.now(datetime.UTC).isoformat(timespec="seconds"),
+    )
     labels: dict[str, list[CuePair]] = {}
     for pair in pairs:
         labels.setdefault(pair.window or "all", []).append(pair)
-    result.windows = [{"window": label, "pairs": len(group),
-                       "median_offset_ms": round(float(np.median([pair.offset_ms for pair in group])), 3),
-                       "from_seconds": round(group[0].video_time, 3), "to_seconds": round(group[-1].video_time, 3)}
-                      for label, group in labels.items()]
+    result.windows = [
+        {
+            "window": label,
+            "pairs": len(group),
+            "median_offset_ms": round(float(np.median([pair.offset_ms for pair in group])), 3),
+            "from_seconds": round(group[0].video_time, 3),
+            "to_seconds": round(group[-1].video_time, 3),
+        }
+        for label, group in labels.items()
+    ]
     if not pairs:
         if unpaired_video or unpaired_audio:
-            result.explanation = (f"Found {unpaired_video} flash and {unpaired_audio} sound cues but none could be "
-                                  "matched. Pick the cue pairs by hand.")
+            result.explanation = (
+                f"Found {unpaired_video} flash and {unpaired_audio} sound cues but none could be "
+                "matched. Pick the cue pairs by hand."
+            )
         return result
 
     times = np.array([pair.video_time for pair in pairs])
@@ -259,7 +302,7 @@ def measure(pairs: Iterable[CuePair], duration: float | None = None, tolerance: 
 
     def longest_stretch(jumps):
         edges = [0] + [int(np.searchsorted(times, jump["before_seconds"])) for jump in jumps] + [len(times)]
-        start, stop = max(zip(edges[:-1], edges[1:]), key=lambda edge: edge[1] - edge[0])
+        start, stop = max(zip(edges[:-1], edges[1:], strict=True), key=lambda edge: edge[1] - edge[0])
         return times[start:stop], offsets[start:stop]
 
     # Look for jumps against the overall trend, then again against the trend of the longest
@@ -271,7 +314,7 @@ def measure(pairs: Iterable[CuePair], duration: float | None = None, tolerance: 
     # With jumps, the figures below describe the longest unbroken stretch only.
     fit_times, fit_offsets = longest_stretch(jumps)
 
-    slope = _slope(fit_times, fit_offsets)                      # ms of offset per second of recording.
+    slope = _slope(fit_times, fit_offsets)  # ms of offset per second of recording.
     intercept = float(np.median(fit_offsets - slope * fit_times))
     residuals = fit_offsets - (intercept + slope * fit_times)
     scatter = _mad(residuals)
@@ -296,18 +339,16 @@ def measure(pairs: Iterable[CuePair], duration: float | None = None, tolerance: 
     else:
         result.offset_end_ms = None
 
-    drifting = (slope_error is not None and abs(slope) > 3 * slope_error
-                and abs(slope * length) >= DRIFT_MEANINGFUL_MS)
+    drifting = slope_error is not None and abs(slope) > 3 * slope_error and abs(slope * length) >= DRIFT_MEANINGFUL_MS
     result.condition = "discontinuous" if result.discontinuities else "drift" if drifting else "constant"
 
-    # Confidence: how well the offset is pinned down, capped by how many cues agree.
-    if count < 2:
-        confidence = 0.3
-    else:
-        confidence = 1.0 / (1.0 + (offset_uncertainty / 10.0) ** 2)
-        confidence *= min(1.0, count / 5) ** 0.5
-    if slope_error is None or (result.drift_uncertainty_ms or 0) > 2 * DRIFT_MEANINGFUL_MS:
-        confidence = min(confidence, 0.7)   # Offset known here, drift over the recording is not.
+    # Confidence: how well the offset is pinned down against a tolerance of tens of milliseconds,
+    # reduced when fewer than three cues agree, and capped when drift cannot be judged.
+    confidence = 1.0 / (1.0 + (offset_uncertainty / 25.0) ** 2)
+    confidence *= min(1.0, count / 3) ** 0.5
+    result.covers_recording = slope_error is not None and length > 0 and result.span_seconds >= 0.5 * length
+    if not result.covers_recording:
+        confidence = min(confidence, 0.7)  # Offset known where measured; drift over the recording is not.
     result.confidence = round(confidence, 3)
     result.confidence_label = "high" if confidence >= 0.85 else "medium" if confidence >= 0.6 else "low"
 
@@ -321,42 +362,70 @@ def _verdict(result: SyncMeasurement, tolerance: SyncTolerance, length: float) -
 
     start = result.offset_ms
     if result.condition == "discontinuous":
-        steps = ", ".join(f"{jump['jump_ms']:+.0f} ms near {jump['before_seconds']:.1f} s"
-                          for jump in result.discontinuities)
-        return ("correction_required",
-                f"The audio timing jumps during the recording ({steps}). A single offset or rate cannot "
-                "correct this; inspect the capture around each jump.")
+        steps = ", ".join(
+            f"{jump['jump_ms']:+.0f} ms near {jump['before_seconds']:.1f} s" for jump in result.discontinuities
+        )
+        return (
+            "correction_required",
+            f"The audio timing jumps during the recording ({steps}). A single offset or rate cannot "
+            "correct this; inspect the capture around each jump.",
+        )
     if result.pair_count < 3:
-        return ("unverified",
-                f"Only {result.pair_count} cue pair{'s' if result.pair_count != 1 else ''} measured "
-                f"(audio {describe(start)}). At least three are needed, ideally at the beginning, middle and end.")
-    if result.drift_uncertainty_ms is None or result.drift_uncertainty_ms > 2 * DRIFT_MEANINGFUL_MS:
+        return (
+            "unverified",
+            f"Only {result.pair_count} cue pair{'s' if result.pair_count != 1 else ''} measured "
+            f"(audio {describe(start)}). At least three are needed, ideally at the beginning, middle and end.",
+        )
+    if not result.covers_recording:
         within = tolerance.allows(start)
-        return ("unverified",
-                f"Audio is {describe(start)} where measured ({'inside' if within else 'outside'} tolerance), but the "
-                "cues do not span enough of the recording to rule out drift. Measure near the beginning and the end.")
+        return (
+            "unverified",
+            f"Audio is {describe(start)} where measured ({'inside' if within else 'outside'} tolerance), but the "
+            "cues do not span enough of the recording to rule out drift. Measure near the beginning and the end.",
+        )
     end = result.offset_end_ms
     if tolerance.allows(start) and tolerance.allows(end):
         if result.confidence_label == "low":
-            return ("unverified", f"Audio appears {describe(start)} at the start and {describe(end)} at the end, "
-                                  "but the cues disagree too much to be sure. Measure again with sharper cues.")
-        drift = (f" drifting {result.drift_over_recording_ms:+.0f} ms over the recording"
-                 if result.condition == "drift" else "")
-        return ("verified", f"Audio is {describe(start)} at the start and {describe(end)} at the end{drift}, "
-                            f"inside the tolerance of {tolerance.early_ms:.0f} ms early to {tolerance.late_ms:.0f} ms late.")
+            return (
+                "unverified",
+                f"Audio appears {describe(start)} at the start and {describe(end)} at the end, "
+                "but the cues disagree too much to be sure. Measure again with sharper cues.",
+            )
+        drift = (
+            f" drifting {result.drift_over_recording_ms:+.0f} ms over the recording"
+            if result.condition == "drift"
+            else ""
+        )
+        return (
+            "verified",
+            f"Audio is {describe(start)} at the start and {describe(end)} at the end{drift}, "
+            f"inside the tolerance of {tolerance.early_ms:.0f} ms early to {tolerance.late_ms:.0f} ms late.",
+        )
     if result.condition == "drift":
-        return ("correction_required",
-                f"Audio drifts from {describe(start)} to {describe(end)} ({result.drift_ppm:+.1f} ppm), outside the "
-                "tolerance. Viewing copies need an offset and a rate correction.")
-    return ("correction_required",
-            f"Audio is a constant {describe(start)}, outside the tolerance. Viewing copies need an offset correction.")
+        return (
+            "correction_required",
+            f"Audio drifts from {describe(start)} to {describe(end)} ({result.drift_ppm:+.1f} ppm), outside the "
+            "tolerance. Viewing copies need an offset and a rate correction.",
+        )
+    return (
+        "correction_required",
+        f"Audio is a constant {describe(start)}, outside the tolerance. Viewing copies need an offset correction.",
+    )
 
 
-def measure_manual(pairs: Iterable[tuple[float, float]], duration: float | None = None,
-                   tolerance: SyncTolerance | None = None, video_resolution_ms: float | None = None) -> SyncMeasurement:
+def measure_manual(
+    pairs: Iterable[tuple[float, float]],
+    duration: float | None = None,
+    tolerance: SyncTolerance | None = None,
+    video_resolution_ms: float | None = None,
+) -> SyncMeasurement:
     """Measure from hand-picked ``(video cue time, audio cue time)`` pairs."""
-    return measure([CuePair(float(video), float(audio), "manual") for video, audio in pairs], duration, tolerance,
-                   video_resolution_ms)
+    return measure(
+        [CuePair(float(video), float(audio), "manual") for video, audio in pairs],
+        duration,
+        tolerance,
+        video_resolution_ms,
+    )
 
 
 # Files --------------------------------------------------------------------------------------
@@ -382,8 +451,14 @@ def brightness_track(info: media.MediaInfo, span: media.Window, field_order: str
     return times, levels, period / 2 if field_order in ("tff", "bff") else period
 
 
-def find_cues(path, start: float = 0.0, seconds: float | None = None, field_order: str | None = None,
-              label: str = "", maximum_offset: float = 1.0):
+def find_cues(
+    path,
+    start: float = 0.0,
+    seconds: float | None = None,
+    field_order: str | None = None,
+    label: str = "",
+    maximum_offset: float = 1.0,
+):
     """Detect and pair cues in one stretch. Returns ``(pairs, video cues, audio cues, resolution)``."""
     info = media.probe(path)
     span = media.window(info, start, seconds)
@@ -395,9 +470,15 @@ def find_cues(path, start: float = 0.0, seconds: float | None = None, field_orde
     return pairs, video, audio, resolution
 
 
-def measure_file(path, windows: int = 3, window_seconds: float = 60.0, field_order: str | None = None,
-                 tolerance: SyncTolerance | None = None, maximum_offset: float = 1.0,
-                 progress=None) -> SyncMeasurement:
+def measure_file(
+    path,
+    windows: int = 3,
+    window_seconds: float = 60.0,
+    field_order: str | None = None,
+    tolerance: SyncTolerance | None = None,
+    maximum_offset: float = 1.0,
+    progress=None,
+) -> SyncMeasurement:
     """Measure sync from cues near the beginning, middle and end of a recording. Read-only.
 
     ``windows=0`` analyses the whole recording, which also catches timing jumps between
@@ -407,13 +488,17 @@ def measure_file(path, windows: int = 3, window_seconds: float = 60.0, field_ord
     if not info.has_audio:
         raise media.MediaError(f"{info.path.name} has no audio track to synchronise.")
     spans = [media.window(info)] if windows <= 0 else media.spread_windows(info, windows, window_seconds)
-    names = (["whole recording"] if len(spans) == 1 else
-             ["beginning", "middle", "end"] if len(spans) == 3 else
-             [f"window {number + 1} of {len(spans)}" for number in range(len(spans))])
+    names = (
+        ["whole recording"]
+        if len(spans) == 1
+        else ["beginning", "middle", "end"]
+        if len(spans) == 3
+        else [f"window {number + 1} of {len(spans)}" for number in range(len(spans))]
+    )
     pairs: list[CuePair] = []
     lone_video = lone_audio = 0
     resolution = float(1 / info.fps)
-    for number, (span, name) in enumerate(zip(spans, names)):
+    for number, (span, name) in enumerate(zip(spans, names, strict=True)):
         times, levels, resolution = brightness_track(info, span, field_order)
         video = detect_video_cues(times, levels)
         origin, samples = media.read_audio(info, span)
@@ -455,7 +540,7 @@ class SyncCorrection:
     rate_ppm: float = 0.0
 
     @classmethod
-    def from_measurement(cls, measurement: SyncMeasurement, correct_drift: bool | None = None) -> "SyncCorrection":
+    def from_measurement(cls, measurement: SyncMeasurement, correct_drift: bool | None = None) -> SyncCorrection:
         """Offset always; rate only when drift was actually established (or when forced)."""
         if measurement.offset_ms is None or measurement.condition in ("unknown", "discontinuous"):
             raise ValueError("This measurement does not support a simple offset and rate correction.")

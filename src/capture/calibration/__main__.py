@@ -15,6 +15,7 @@ from pathlib import Path
 
 from ..events import Timeline
 from . import audio_sync, field_order, media, profiles, scan, synthetic
+from . import session as calibration_session
 
 
 def _locate(target: str) -> tuple[Path, Path]:
@@ -32,6 +33,7 @@ def _locate(target: str) -> tuple[Path, Path]:
 def _progress(label):
     def show(done, total):
         print(f"\r{label}: {done}/{total}", end="" if done < total else "\n", file=sys.stderr, flush=True)
+
     return show
 
 
@@ -46,8 +48,10 @@ def command_field_order(args) -> int:
         print(f"Measured field order: {analysis.order.upper()} (confidence: {analysis.confidence_label})")
         print(f"  {analysis.reason}")
         print(f"  Container flag: {analysis.container_tag} (a claim by the driver, not evidence)")
-        print(f"Decision: {decision.order.upper()} from {decision.source.replace('_', ' ')}"
-              f"{' — needs review' if decision.needs_review else ''}")
+        print(
+            f"Decision: {decision.order.upper()} from {decision.source.replace('_', ' ')}"
+            f"{' — needs review' if decision.needs_review else ''}"
+        )
         print(f"  {decision.explanation}")
     if args.save:
         saved = profiles.save_evidence(session, "field-order", {**analysis.to_dict(), "recording": recording.name})
@@ -67,8 +71,9 @@ def command_set_field_order(args) -> int:
 
 def command_sync(args) -> int:
     recording, session = _locate(args.recording)
-    tolerance = audio_sync.SyncTolerance(args.early_ms, args.late_ms,
-                                         "EBU R37 default" if (args.early_ms, args.late_ms) == (40.0, 60.0) else "custom")
+    tolerance = audio_sync.SyncTolerance(
+        args.early_ms, args.late_ms, "EBU R37 default" if (args.early_ms, args.late_ms) == (40.0, 60.0) else "custom"
+    )
     if args.pair:
         pairs = []
         for item in args.pair:
@@ -80,27 +85,39 @@ def command_sync(args) -> int:
         info = media.probe(recording)
         measurement = audio_sync.measure_manual(pairs, info.duration, tolerance, float(1000 / info.fps))
     else:
-        measurement = audio_sync.measure_file(recording, 0 if args.whole else args.windows, args.window_seconds,
-                                              args.field_order, tolerance, progress=_progress("Measuring"))
+        measurement = audio_sync.measure_file(
+            recording,
+            0 if args.whole else args.windows,
+            args.window_seconds,
+            args.field_order,
+            tolerance,
+            progress=_progress("Measuring"),
+        )
     if args.json:
         print(json.dumps(measurement.to_dict(), indent=2))
     else:
-        print(f"Sync: {measurement.verdict.replace('_', ' ')} ({measurement.condition}, "
-              f"confidence: {measurement.confidence_label}, {measurement.pair_count} cue pairs)")
+        print(
+            f"Sync: {measurement.verdict.replace('_', ' ')} ({measurement.condition}, "
+            f"confidence: {measurement.confidence_label}, {measurement.pair_count} cue pairs)"
+        )
         print(f"  {measurement.explanation}")
         if measurement.offset_ms is not None:
-            print(f"  Offset at start: {measurement.offset_ms:+.1f} ms ± {measurement.offset_uncertainty_ms:.1f} "
-                  "(audio minus video; positive is late audio)")
+            print(
+                f"  Offset at start: {measurement.offset_ms:+.1f} ms ± {measurement.offset_uncertainty_ms:.1f} "
+                "(audio minus video; positive is late audio)"
+            )
         if measurement.drift_ppm is not None:
-            print(f"  Drift: {measurement.drift_ppm:+.2f} ppm = {measurement.drift_ms_per_hour:+.1f} ms per hour "
-                  f"(± {measurement.drift_uncertainty_ms:.1f} ms over the recording)")
+            print(
+                f"  Drift: {measurement.drift_ppm:+.2f} ppm = {measurement.drift_ms_per_hour:+.1f} ms per hour "
+                f"(± {measurement.drift_uncertainty_ms:.1f} ms over the recording)"
+            )
         for window in measurement.windows:
             print(f"  {window['window']}: {window['median_offset_ms']:+.1f} ms from {window['pairs']} pairs")
         if measurement.condition in ("constant", "drift") and measurement.verdict == "correction_required":
             correction = audio_sync.SyncCorrection.from_measurement(measurement)
             print(f"  {correction.describe()} Filters: {','.join(correction.audio_filters())}")
     if args.save:
-        saved = profiles.save_evidence(session, "audio-sync", {**measurement.to_dict(), "recording": recording.name})
+        saved = calibration_session.record_sync(session, measurement, recording.name)
         print(f"Evidence saved to {saved}", file=sys.stderr)
     return {"verified": 0, "correction_required": 1}.get(measurement.verdict, 2)
 
@@ -116,6 +133,7 @@ def command_scan(args) -> int:
             print(f"\rScanning {stage}: {percent}%", end="", file=sys.stderr, flush=True)
 
     log = scan.scan_session(session, picture=not args.no_picture, progress=progress)
+    calibration_session.record_signal_quality(session)
     print(file=sys.stderr)
     print(Timeline(session).report("text"), end="")
     return 0 if not log.problems else 2
@@ -147,8 +165,10 @@ def command_review_clips(args) -> int:
         if target.exists():
             print(f"{target} already exists; left as it is.")
             continue
-        subprocess.run(field_order.review_clip_command(recording, target, order, args.start, args.seconds,
-                                                       args.slow_motion), check=True)
+        subprocess.run(
+            field_order.review_clip_command(recording, target, order, args.start, args.seconds, args.slow_motion),
+            check=True,
+        )
         print(f"Wrote {target}")
     print("Play both clips. The one whose motion is smooth has the correct field order.")
     return 0
@@ -156,8 +176,7 @@ def command_review_clips(args) -> int:
 
 def command_test_clip(args) -> int:
     if args.kind == "flash-click":
-        path = synthetic.flash_click_clip(args.output, args.seconds, offset_ms=args.offset_ms,
-                                          drift_ppm=args.drift_ppm)
+        path = synthetic.flash_click_clip(args.output, args.seconds, offset_ms=args.offset_ms, drift_ppm=args.drift_ppm)
     else:
         path = synthetic.interlaced_clip(args.output, args.kind, args.seconds)
     print(f"Wrote {path}")
@@ -170,8 +189,10 @@ def command_profile(args) -> int:
         for profile in store.list():
             order = profile.field_order.order.upper()
             offset = "unmeasured" if profile.audio.offset_ms is None else f"{profile.audio.offset_ms:+.1f} ms"
-            print(f"{profile.name}: {profile.video_standard} {profile.video_input or 'any input'}, "
-                  f"field order {order}, audio {offset}, calibrated {profile.calibration_date or 'never'}")
+            print(
+                f"{profile.name}: {profile.video_standard} {profile.video_input or 'any input'}, "
+                f"field order {order}, audio {offset}, calibrated {profile.calibration_date or 'never'}"
+            )
         for problem in store.problems:
             print(f"Unreadable profile {problem}", file=sys.stderr)
         return 0
@@ -201,15 +222,21 @@ def command_self_test(args) -> int:
         for order, expected in (("tff", "tff"), ("bff", "bff"), ("progressive", "unknown"), ("static", "unknown")):
             result = field_order.analyse_file(synthetic.interlaced_clip(folder / f"{order}.mkv", order, 4))
             check(f"field order, {order} clip", result.order == expected, f"measured {result.order}")
-        for label, settings, offset, drift in (("in sync", {}, 0.0, 0.0), ("120 ms late", {"offset_ms": 120}, 120.0, 0.0),
-                                               ("80 ms early", {"offset_ms": -80}, -80.0, 0.0),
-                                               ("drifting 500 ppm", {"offset_ms": 20, "drift_ppm": 500, "seconds": 60},
-                                                20.0, 500.0)):
-            clip = synthetic.flash_click_clip(folder / f"sync-{label.replace(' ', '-')}.mkv",
-                                              **{"seconds": 20, "size": (360, 288), **settings})
+        for label, settings, offset, drift in (
+            ("in sync", {}, 0.0, 0.0),
+            ("120 ms late", {"offset_ms": 120}, 120.0, 0.0),
+            ("80 ms early", {"offset_ms": -80}, -80.0, 0.0),
+            ("drifting 500 ppm", {"offset_ms": 20, "drift_ppm": 500, "seconds": 60}, 20.0, 500.0),
+        ):
+            clip = synthetic.flash_click_clip(
+                folder / f"sync-{label.replace(' ', '-')}.mkv", **{"seconds": 20, "size": (360, 288), **settings}
+            )
             result = audio_sync.measure_file(clip, windows=0)
-            passed = (result.offset_ms is not None and abs(result.offset_ms - offset) <= 1.0
-                      and abs((result.drift_ppm or 0.0) - drift) <= 25.0)
+            passed = (
+                result.offset_ms is not None
+                and abs(result.offset_ms - offset) <= 1.0
+                and abs((result.drift_ppm or 0.0) - drift) <= 25.0
+            )
             check(f"audio sync, {label}", passed, f"offset {result.offset_ms} ms, drift {result.drift_ppm} ppm")
         clip = synthetic.flash_click_clip(folder / "jump.mkv", seconds=40, jump_ms=80, jump_at=20.5, size=(360, 288))
         result = audio_sync.measure_file(clip, windows=0)
@@ -241,8 +268,12 @@ def parser() -> argparse.ArgumentParser:
     sub.add_argument("--windows", type=int, default=3, help="Stretches to analyse (beginning, middle, end)")
     sub.add_argument("--window-seconds", type=float, default=60.0)
     sub.add_argument("--whole", action="store_true", help="Analyse the whole recording")
-    sub.add_argument("--pair", action="append", metavar="VIDEO,AUDIO",
-                     help="A hand-picked cue pair in seconds; repeat for more. Replaces automatic detection.")
+    sub.add_argument(
+        "--pair",
+        action="append",
+        metavar="VIDEO,AUDIO",
+        help="A hand-picked cue pair in seconds; repeat for more. Replaces automatic detection.",
+    )
     sub.add_argument("--field-order", choices=("tff", "bff"), help="Time flashes per field (finer)")
     sub.add_argument("--early-ms", type=float, default=40.0, help="Tolerance for early audio")
     sub.add_argument("--late-ms", type=float, default=60.0, help="Tolerance for late audio")

@@ -47,9 +47,9 @@ DESCRIPTIONS = {BLANK: "a blank picture", BLUE: "a blue screen", NO_SIGNAL: "no 
 class EndOfTapeSettings:
     mode: str = "monitor"
     detect_after_seconds: float = 120.0  # Sustained blank/blue/lost picture before it counts.
-    stop_delay_seconds: float = 60.0     # Countdown length in auto_stop mode.
+    stop_delay_seconds: float = 60.0  # Countdown length in auto_stop mode.
     fixed_duration_seconds: float | None = None
-    tolerate_gap_seconds: float = 2.0    # Brief flickers of picture do not restart the wait.
+    tolerate_gap_seconds: float = 2.0  # Brief flickers of picture do not restart the wait.
 
     def problems(self) -> list[str]:
         issues = []
@@ -66,18 +66,21 @@ class EndOfTapeSettings:
         return issues
 
     def to_dict(self) -> dict[str, Any]:
-        return {"mode": self.mode, "detect_after_seconds": self.detect_after_seconds,
-                "stop_delay_seconds": self.stop_delay_seconds,
-                "fixed_duration_seconds": self.fixed_duration_seconds,
-                "tolerate_gap_seconds": self.tolerate_gap_seconds}
+        return {
+            "mode": self.mode,
+            "detect_after_seconds": self.detect_after_seconds,
+            "stop_delay_seconds": self.stop_delay_seconds,
+            "fixed_duration_seconds": self.fixed_duration_seconds,
+            "tolerate_gap_seconds": self.tolerate_gap_seconds,
+        }
 
 
 @dataclass
 class Status:
     """What the recorder and the screen need to know after each update."""
 
-    state: str                      # "watching", "waiting", "suspected", "countdown", "stopping".
-    stop_requested: bool = False    # True exactly once, when the recorder should stop.
+    state: str  # "watching", "waiting", "suspected", "countdown", "stopping".
+    stop_requested: bool = False  # True exactly once, when the recorder should stop.
     condition: str = NORMAL
     condition_seconds: float = 0.0  # How long the condition has lasted.
     countdown_seconds: float | None = None  # Seconds until the automatic stop.
@@ -93,19 +96,24 @@ class EndOfTapeMonitor:
         issues = self.settings.problems()
         if issues:
             raise ValueError(" ".join(issues))
-        self._since: float | None = None        # When the current ending condition began.
+        self._since: float | None = None  # When the current ending condition began.
         self._condition = NORMAL
         self._last_ending: float | None = None  # Last time an ending condition was seen.
         self._suspected_at: float | None = None
-        self._cancelled = False                 # The person cancelled the stop for this stretch.
+        self._cancelled = False  # The person cancelled the stop for this stretch.
         self._stopped = False
         self._last_elapsed = 0.0
-        self._log(0.0, "started", f"End-of-tape monitoring started in {self.settings.mode.replace('_', ' ')} mode.",
-                  settings=self.settings.to_dict())
+        self._log(
+            0.0,
+            "started",
+            f"End-of-tape monitoring started in {self.settings.mode.replace('_', ' ')} mode.",
+            settings=self.settings.to_dict(),
+        )
 
     def _log(self, elapsed: float, decision: str, message: str, **detail: Any) -> None:
-        self.decisions.append({"elapsed_seconds": round(elapsed, 3), "decision": decision, "message": message,
-                               **detail})
+        self.decisions.append(
+            {"elapsed_seconds": round(elapsed, 3), "decision": decision, "message": message, **detail}
+        )
 
     @property
     def stopped(self) -> bool:
@@ -122,10 +130,19 @@ class EndOfTapeMonitor:
             remaining = settings.fixed_duration_seconds - elapsed
             if remaining <= 0:
                 self._stopped = True
-                self._log(elapsed, "stop", f"Fixed recording length of {_clock(settings.fixed_duration_seconds)} "
-                          "reached; stopping.", reason="fixed_duration")
-                return Status("stopping", True, condition, countdown_seconds=0.0,
-                              message="The set recording length has been reached.")
+                self._log(
+                    elapsed,
+                    "stop",
+                    f"Fixed recording length of {_clock(settings.fixed_duration_seconds)} reached; stopping.",
+                    reason="fixed_duration",
+                )
+                return Status(
+                    "stopping",
+                    True,
+                    condition,
+                    countdown_seconds=0.0,
+                    message="The set recording length has been reached.",
+                )
 
         ending = condition in ENDING
         if ending:
@@ -138,9 +155,14 @@ class EndOfTapeMonitor:
         elif self._since is not None and elapsed - self._last_ending > settings.tolerate_gap_seconds:
             lasted = self._last_ending - self._since
             if self._suspected_at is not None:
-                self._log(elapsed, "resumed", f"The picture returned after {_clock(lasted)} of "
-                          f"{DESCRIPTIONS[self._condition]}. It was a gap, not the end of the tape; recording continues.",
-                          condition=self._condition, condition_seconds=round(lasted, 3))
+                self._log(
+                    elapsed,
+                    "resumed",
+                    f"The picture returned after {_clock(lasted)} of "
+                    f"{DESCRIPTIONS[self._condition]}. It was a gap, not the end of the tape; recording continues.",
+                    condition=self._condition,
+                    condition_seconds=round(lasted, 3),
+                )
             self._since = self._last_ending = self._suspected_at = None
             self._condition = NORMAL
             self._cancelled = False
@@ -151,32 +173,63 @@ class EndOfTapeMonitor:
         lasted = elapsed - self._since
         described = DESCRIPTIONS[self._condition]
         if lasted < settings.detect_after_seconds:
-            return Status("waiting", False, self._condition, lasted,
-                          message=f"Seeing {described} for {_clock(lasted)}.")
+            return Status(
+                "waiting", False, self._condition, lasted, message=f"Seeing {described} for {_clock(lasted)}."
+            )
         if self._suspected_at is None:
             self._suspected_at = elapsed
-            action = ("An automatic stop will follow unless cancelled." if settings.mode == "auto_stop"
-                      else "Recording continues; stop it yourself when the tape has finished.")
-            self._log(elapsed, "suspected", f"Possible end of tape: {described} for {_clock(lasted)}. {action}",
-                      condition=self._condition, condition_started_seconds=round(self._since, 3))
+            action = (
+                "An automatic stop will follow unless cancelled."
+                if settings.mode == "auto_stop"
+                else "Recording continues; stop it yourself when the tape has finished."
+            )
+            self._log(
+                elapsed,
+                "suspected",
+                f"Possible end of tape: {described} for {_clock(lasted)}. {action}",
+                condition=self._condition,
+                condition_started_seconds=round(self._since, 3),
+            )
         if settings.mode != "auto_stop" or self._cancelled:
-            return Status("suspected", False, self._condition, lasted,
-                          message=f"Possible end of tape: {described} for {_clock(lasted)}. Recording continues.")
+            return Status(
+                "suspected",
+                False,
+                self._condition,
+                lasted,
+                message=f"Possible end of tape: {described} for {_clock(lasted)}. Recording continues.",
+            )
         remaining = settings.stop_delay_seconds - (elapsed - self._suspected_at)
         if remaining > 0:
-            return Status("countdown", False, self._condition, lasted, remaining,
-                          f"Possible end of tape. Stopping in {_clock(remaining)} unless cancelled.")
+            return Status(
+                "countdown",
+                False,
+                self._condition,
+                lasted,
+                remaining,
+                f"Possible end of tape. Stopping in {_clock(remaining)} unless cancelled.",
+            )
         self._stopped = True
-        self._log(elapsed, "stop", f"Stopping automatically after {_clock(lasted)} of {described} "
-                  "and an uncancelled countdown. The blank section stays in the master.",
-                  reason="auto_stop", condition=self._condition, condition_started_seconds=round(self._since, 3))
+        self._log(
+            elapsed,
+            "stop",
+            f"Stopping automatically after {_clock(lasted)} of {described} "
+            "and an uncancelled countdown. The blank section stays in the master.",
+            reason="auto_stop",
+            condition=self._condition,
+            condition_started_seconds=round(self._since, 3),
+        )
         return Status("stopping", True, self._condition, lasted, 0.0, "Stopping: possible end of tape.")
 
     def _idle(self, elapsed: float, condition: str) -> Status:
         if self.settings.mode == "fixed_duration":
             remaining = self.settings.fixed_duration_seconds - elapsed
-            return Status("watching", False, condition, countdown_seconds=remaining,
-                          message=f"Recording stops in {_clock(remaining)}.")
+            return Status(
+                "watching",
+                False,
+                condition,
+                countdown_seconds=remaining,
+                message=f"Recording stops in {_clock(remaining)}.",
+            )
         return Status("watching", False, condition)
 
     def cancel(self) -> bool:
@@ -200,17 +253,31 @@ class EndOfTapeMonitor:
         for decision in self.decisions:
             if decision["decision"] == "started":
                 continue
-            result.append(QualityEvent(
-                kind="end_of_tape", start=decision["elapsed_seconds"], end=decision["elapsed_seconds"],
-                severity="warning" if decision["decision"] in ("suspected", "stop") else "info",
-                source="end_of_tape_monitor", confidence=None, message=decision["message"],
-                detail={"certainty": "suspected" if decision["decision"] == "suspected" else "proven",
-                        **{key: value for key, value in decision.items() if key not in ("elapsed_seconds", "message")}}))
+            result.append(
+                QualityEvent(
+                    kind="end_of_tape",
+                    start=decision["elapsed_seconds"],
+                    end=decision["elapsed_seconds"],
+                    severity="warning" if decision["decision"] in ("suspected", "stop") else "info",
+                    source="end_of_tape_monitor",
+                    confidence=None,
+                    message=decision["message"],
+                    detail={
+                        "certainty": "suspected" if decision["decision"] == "suspected" else "proven",
+                        **{key: value for key, value in decision.items() if key not in ("elapsed_seconds", "message")},
+                    },
+                )
+            )
         return result
 
     def to_dict(self) -> dict[str, Any]:
-        return {"schema": "capture.end-of-tape-log", "schema_version": 1, "settings": self.settings.to_dict(),
-                "stopped": self._stopped, "decisions": self.decisions}
+        return {
+            "schema": "capture.end-of-tape-log",
+            "schema_version": 1,
+            "settings": self.settings.to_dict(),
+            "stopped": self._stopped,
+            "decisions": self.decisions,
+        }
 
 
 def _clock(seconds: float) -> str:
@@ -224,8 +291,7 @@ def _clock(seconds: float) -> str:
     return f"{seconds} s"
 
 
-def classify_picture(mean_y: float, mean_u: float, mean_v: float, spread_y: float,
-                     spread_chroma: float = 0.0) -> str:
+def classify_picture(mean_y: float, mean_u: float, mean_v: float, spread_y: float, spread_chroma: float = 0.0) -> str:
     """Rough picture condition from frame statistics (0-255 scale, chroma centred on 128).
 
     ``blank``: flat and near black. ``blue``: flat and strongly blue, as VCRs show without

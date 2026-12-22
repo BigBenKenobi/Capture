@@ -153,7 +153,7 @@ def test_live_signal_events_drive_the_monitor():
 
 def test_picture_classification_does_not_call_dark_scenes_blank():
     assert classify_picture(16, 128, 128, 0.5) == BLANK
-    assert classify_picture(41, 240, 110, 1.0) == BLUE       # Full-strength VCR blue.
+    assert classify_picture(41, 240, 110, 1.0) == BLUE  # Full-strength VCR blue.
     assert classify_picture(60, 190, 115, 2.0, 2.0) == BLUE  # A paler deck blue.
     assert classify_picture(25, 128, 128, 14.0) == NORMAL, "a dark scene with detail is a picture"
     assert classify_picture(120, 128, 128, 1.0) == NORMAL, "a flat grey card is not black"

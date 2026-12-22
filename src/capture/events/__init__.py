@@ -24,11 +24,13 @@ import csv
 import io
 import json
 import os
-import tempfile
 import uuid
+from collections.abc import Iterable, Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Iterable, Iterator
+from typing import Any
+
+from capture.metadata.atomic import write_json_atomic as _write_json_atomic
 
 SCHEMA = "capture.signal-events"
 SCHEMA_VERSION = 1
@@ -57,8 +59,17 @@ KINDS = {
 }
 
 # Kinds whose end is a recovery worth showing on the timeline as its own marker.
-DISTURBANCES = frozenset({"signal_loss", "blank_video", "blue_screen", "frozen_video",
-                          "audio_missing", "write_stall", "capture_interruption"})
+DISTURBANCES = frozenset(
+    {
+        "signal_loss",
+        "blank_video",
+        "blue_screen",
+        "frozen_video",
+        "audio_missing",
+        "write_stall",
+        "capture_interruption",
+    }
+)
 
 EVIDENCE_FILE = "signal-events.json"
 ANALYSIS_FILE = "quality-events.json"
@@ -103,12 +114,21 @@ class QualityEvent:
         return "proven" if value == "proven" else "suspected"
 
     def to_dict(self) -> dict[str, Any]:
-        return {**self.extra, "id": self.id, "kind": self.kind, "start": self.start, "end": self.end,
-                "severity": self.severity, "source": self.source, "confidence": self.confidence,
-                "message": self.message, "detail": self.detail}
+        return {
+            **self.extra,
+            "id": self.id,
+            "kind": self.kind,
+            "start": self.start,
+            "end": self.end,
+            "severity": self.severity,
+            "source": self.source,
+            "confidence": self.confidence,
+            "message": self.message,
+            "detail": self.detail,
+        }
 
     @classmethod
-    def from_dict(cls, value: dict[str, Any]) -> "QualityEvent":
+    def from_dict(cls, value: dict[str, Any]) -> QualityEvent:
         """Build an event from stored JSON. Raises ``ValueError`` when it cannot be placed in time."""
         if not isinstance(value, dict):
             raise ValueError("event is not an object")
@@ -132,13 +152,18 @@ class QualityEvent:
         except (TypeError, ValueError):
             confidence = None
         detail = value.get("detail")
-        return cls(kind=str(value.get("kind") or "unknown"), start=start, end=end,
-                   severity=severity if severity in SEVERITIES else "info",
-                   source=str(value.get("source") or ""), confidence=confidence,
-                   message=str(value.get("message") or ""),
-                   detail=dict(detail) if isinstance(detail, dict) else {},
-                   id=str(value.get("id") or new_id()),
-                   extra={key: item for key, item in value.items() if key not in _KNOWN_FIELDS})
+        return cls(
+            kind=str(value.get("kind") or "unknown"),
+            start=start,
+            end=end,
+            severity=severity if severity in SEVERITIES else "info",
+            source=str(value.get("source") or ""),
+            confidence=confidence,
+            message=str(value.get("message") or ""),
+            detail=dict(detail) if isinstance(detail, dict) else {},
+            id=str(value.get("id") or new_id()),
+            extra={key: item for key, item in value.items() if key not in _KNOWN_FIELDS},
+        )
 
 
 @dataclass
@@ -188,7 +213,7 @@ class EventLog:
         return document
 
     @classmethod
-    def from_dict(cls, document: Any, origin: str = "events") -> "EventLog":
+    def from_dict(cls, document: Any, origin: str = "events") -> EventLog:
         log = cls()
         if isinstance(document, list):  # A bare list of events is accepted.
             document = {"events": document}
@@ -197,12 +222,14 @@ class EventLog:
             return log
         version = document.get("schema_version", SCHEMA_VERSION)
         if isinstance(version, int) and version > SCHEMA_VERSION:
-            log.problems.append(f"{origin}: written by a newer version (schema {version}); "
-                                "showing what this version understands")
+            log.problems.append(
+                f"{origin}: written by a newer version (schema {version}); showing what this version understands"
+            )
         timebase = document.get("timebase")
         log.timebase = timebase if isinstance(timebase, str) else None
-        log.extra = {key: item for key, item in document.items()
-                     if key not in ("schema", "schema_version", "timebase", "events")}
+        log.extra = {
+            key: item for key, item in document.items() if key not in ("schema", "schema_version", "timebase", "events")
+        }
         entries = document.get("events", [])
         if not isinstance(entries, list):
             log.problems.append(f"{origin}: 'events' is not a list")
@@ -216,7 +243,7 @@ class EventLog:
         return log
 
     @classmethod
-    def load(cls, path: str | os.PathLike) -> "EventLog":
+    def load(cls, path: str | os.PathLike) -> EventLog:
         """Read an event file. A missing or damaged file gives an empty log with ``problems`` set."""
         path = Path(path)
         try:
@@ -235,22 +262,8 @@ class EventLog:
 
 def write_json_atomic(path: str | os.PathLike, value: Any) -> None:
     """Write JSON so a crash leaves either the old file or the new one, never a torn file."""
-    path = Path(path)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    handle, temporary = tempfile.mkstemp(prefix=f".{path.name}.", suffix=".tmp", dir=path.parent)
-    try:
-        with os.fdopen(handle, "w", encoding="utf-8") as stream:
-            json.dump(value, stream, indent=2, default=str)
-            stream.write("\n")
-            stream.flush()
-            os.fsync(stream.fileno())
-        os.replace(temporary, path)
-    except BaseException:
-        try:
-            os.unlink(temporary)
-        except OSError:
-            pass
-        raise
+    Path(path).parent.mkdir(parents=True, exist_ok=True)
+    _write_json_atomic(path, value)
 
 
 def session_file(session: str | os.PathLike, name: str) -> Path:
@@ -311,9 +324,13 @@ class Timeline:
     def events(self, kinds: Iterable[str] | None = None, minimum_severity: str = "info") -> list[QualityEvent]:
         wanted = set(kinds) if kinds is not None else None
         floor = SEVERITIES.index(minimum_severity)
-        merged = [event for log in (self.detected, self.analysed, self.bookmarks) for event in log
-                  if (wanted is None or event.kind in wanted)
-                  and (event.kind == "bookmark" or SEVERITIES.index(event.severity) >= floor)]
+        merged = [
+            event
+            for log in (self.detected, self.analysed, self.bookmarks)
+            for event in log
+            if (wanted is None or event.kind in wanted)
+            and (event.kind == "bookmark" or SEVERITIES.index(event.severity) >= floor)
+        ]
         merged.sort(key=lambda event: (event.start, event.kind))
         return merged
 
@@ -330,14 +347,23 @@ class Timeline:
         counts: dict[str, int] = {}
         for event in self.events():
             counts[event.kind] = counts.get(event.kind, 0) + 1
-        worst = max((SEVERITIES.index(event.severity) for event in self.events() if event.kind != "bookmark"),
-                    default=None)
-        return {"counts": counts,
-                "worst_severity": None if worst is None else SEVERITIES[worst],
-                # Mirrors the plan's signal quality states; "unknown" until something has looked.
-                "signal_quality": ("unknown" if worst is None and not self._examined() else
-                                   "clean" if worst in (None, 0) else
-                                   "warnings" if worst == 1 else "severe_problems")}
+        worst = max(
+            (SEVERITIES.index(event.severity) for event in self.events() if event.kind != "bookmark"), default=None
+        )
+        return {
+            "counts": counts,
+            "worst_severity": None if worst is None else SEVERITIES[worst],
+            # Mirrors the plan's signal quality states; "unknown" until something has looked.
+            "signal_quality": (
+                "unknown"
+                if worst is None and not self._examined()
+                else "clean"
+                if worst in (None, 0)
+                else "warnings"
+                if worst == 1
+                else "severe_problems"
+            ),
+        }
 
     def _examined(self) -> bool:
         if self.session is None:
@@ -362,8 +388,14 @@ class Timeline:
     def add_bookmark(self, time: float, note: str = "") -> QualityEvent:
         if self.session is None:
             raise RuntimeError("Bookmarks need a session folder to be saved in.")
-        bookmark = QualityEvent(kind="bookmark", start=max(0.0, float(time)), end=max(0.0, float(time)),
-                                source="user", message=note, detail={"certainty": "proven"})
+        bookmark = QualityEvent(
+            kind="bookmark",
+            start=max(0.0, float(time)),
+            end=max(0.0, float(time)),
+            source="user",
+            message=note,
+            detail={"certainty": "proven"},
+        )
         self.bookmarks.add(bookmark)
         self.bookmarks.save(self.session / BOOKMARK_FILE)
         return bookmark
@@ -380,30 +412,66 @@ class Timeline:
         """An event report as ``text``, ``markdown``, ``csv`` or ``json``."""
         events = self.events()
         if style == "json":
-            return json.dumps({"schema": "capture.event-report", "schema_version": 1,
-                               "session": str(self.session) if self.session else None,
-                               "duration_seconds": self.duration, "times_approximate": self.approximate,
-                               "summary": self.summary(), "problems": self.problems,
-                               "events": [event.to_dict() for event in events]}, indent=2) + "\n"
+            return (
+                json.dumps(
+                    {
+                        "schema": "capture.event-report",
+                        "schema_version": 1,
+                        "session": str(self.session) if self.session else None,
+                        "duration_seconds": self.duration,
+                        "times_approximate": self.approximate,
+                        "summary": self.summary(),
+                        "problems": self.problems,
+                        "events": [event.to_dict() for event in events],
+                    },
+                    indent=2,
+                )
+                + "\n"
+            )
         if style == "csv":
             buffer = io.StringIO()
             writer = csv.writer(buffer, lineterminator="\n")
-            writer.writerow(["start", "end", "start_seconds", "end_seconds", "kind", "label", "severity",
-                             "certainty", "confidence", "source", "message"])
+            writer.writerow(
+                [
+                    "start",
+                    "end",
+                    "start_seconds",
+                    "end_seconds",
+                    "kind",
+                    "label",
+                    "severity",
+                    "certainty",
+                    "confidence",
+                    "source",
+                    "message",
+                ]
+            )
             for event in events:
-                writer.writerow([timecode(event.start), "" if event.end is None else timecode(event.end),
-                                 f"{event.start:.3f}", "" if event.end is None else f"{event.end:.3f}",
-                                 event.kind, event.label, event.severity, event.certainty,
-                                 "" if event.confidence is None else f"{event.confidence:.2f}",
-                                 event.source, event.message])
+                writer.writerow(
+                    [
+                        timecode(event.start),
+                        "" if event.end is None else timecode(event.end),
+                        f"{event.start:.3f}",
+                        "" if event.end is None else f"{event.end:.3f}",
+                        event.kind,
+                        event.label,
+                        event.severity,
+                        event.certainty,
+                        "" if event.confidence is None else f"{event.confidence:.2f}",
+                        event.source,
+                        event.message,
+                    ]
+                )
             return buffer.getvalue()
         if style not in ("text", "markdown"):
             raise ValueError(f"Unknown report style: {style}")
         summary = self.summary()
         heading = f"Quality events for {self.session.name if self.session else 'recording'}"
         lines = [f"# {heading}" if style == "markdown" else heading, ""]
-        lines.append(f"Signal quality: {summary['signal_quality'].replace('_', ' ')}. "
-                     f"{len(events)} event{'s' if len(events) != 1 else ''}.")
+        lines.append(
+            f"Signal quality: {summary['signal_quality'].replace('_', ' ')}. "
+            f"{len(events)} event{'s' if len(events) != 1 else ''}."
+        )
         if self.approximate:
             lines.append("Live-detector times are on the capture clock and only approximately on the master timeline.")
         for problem in self.problems:
@@ -415,12 +483,16 @@ class Timeline:
             until = "ongoing" if event.end is None else "" if event.end == event.start else timecode(event.end)
             if style == "markdown":
                 message = event.message.replace("|", "\\|").replace("\n", " ")
-                lines.append(f"| {timecode(event.start)} | {until} | {event.label} | {event.severity} | "
-                             f"{event.certainty} | {message} |")
+                lines.append(
+                    f"| {timecode(event.start)} | {until} | {event.label} | {event.severity} | "
+                    f"{event.certainty} | {message} |"
+                )
             else:
                 span = timecode(event.start) + (f" – {until}" if until else "")
-                lines.append(f"{span:<27} {event.label} [{event.severity}, {event.certainty}]"
-                             + (f": {event.message}" if event.message else ""))
+                lines.append(
+                    f"{span:<27} {event.label} [{event.severity}, {event.certainty}]"
+                    + (f": {event.message}" if event.message else "")
+                )
         return "\n".join(lines).rstrip() + "\n"
 
     def export(self, path: str | os.PathLike, style: str | None = None) -> Path:

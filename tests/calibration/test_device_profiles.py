@@ -15,7 +15,13 @@ def usb_live2(name="USB-Live2 composite"):
         video_standard="PAL",
         video_input="composite",
         audio_input="line",
-        capture_settings={"width": 720, "height": 576, "pixel_format": "yuv422p", "frame_rate": "25", "audio_rate": 48000},
+        capture_settings={
+            "width": 720,
+            "height": 576,
+            "pixel_format": "yuv422p",
+            "frame_rate": "25",
+            "audio_rate": 48000,
+        },
     )
     profile.record_field_order("bff", 0.93, "analysis+manual", {"tff_votes": 2, "bff_votes": 310})
     profile.record_audio(18.5, 3.2, "constant", 0.8, {"pair_count": 14})

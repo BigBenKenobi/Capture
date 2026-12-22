@@ -24,6 +24,25 @@ development plan (v0.2 engineering foundation, v0.3 reliable recording, and so o
 - The Library shows the recording state and the integrity result side by side, and lists
   sessions with damaged or missing metadata with a warning instead of failing.
 
+- Calibration tools (`capture.calibration`, Milestone 3), usable from
+  `python -m capture.calibration` until the app screens arrive:
+  - Field-order measurement from the picture, with a confidence level and an explicit
+    "unknown" when the evidence is thin; TFF/BFF side-by-side preview at full temporal
+    resolution; per-tape overrides. A tape never inherits the previous tape's field order.
+  - Audio sync measurement from flash-and-click or clapper cues, or hand-picked cue pairs:
+    constant offset, drift and sudden jumps are reported separately. Sign convention: audio
+    cue time minus video cue time, positive means late audio. Corrections are described for
+    derived copies only; the master is never retimed.
+  - Device calibration profiles with import and export, and per-session overrides.
+  - End-of-tape monitoring: monitor only (default), cancellable automatic stop, or fixed
+    duration.
+  - Scans of finished masters for blank picture, blue screen, silence, clipping, timestamp
+    gaps and repeated frames.
+- Quality event timeline model (`capture.events`): merges live signal events, scan results
+  and bookmarks; jump targets; reports as text, Markdown, CSV and JSON.
+- `docs/calibration.md`: the calibration and audio sync guide, including tolerances.
+- NumPy is now a dependency (`python3-numpy` on Fedora), used for picture and sound analysis.
+
 ### Fixed
 - An early stop is no longer recorded as a plain "pass". It is "stopped early" with its own
   integrity result. Sessions recorded before this change are reinterpreted when loaded;

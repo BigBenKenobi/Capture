@@ -19,6 +19,9 @@ src/capture/
         convert_tab.py        Convert tab and its FFmpeg command builders
     settings/           paths and, later, user settings
     metadata/           versioned schemas, atomic writes, state model (Milestone 1.5 / 1.6)
+    events/             quality events and the timeline model (format shared with the live detectors)
+    calibration/        field order, audio sync, device profiles, end-of-tape monitor, master scans;
+                        see docs/calibration.md
     devices/ recording/ verification/ recovery/ conversion/ restoration/
     library/ archive/   homes for the later milestones; empty packages until then
     resources/          icons used by the window
