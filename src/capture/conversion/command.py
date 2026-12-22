@@ -207,6 +207,9 @@ def chapters_file(chapters, start: float, duration: float) -> str:
     return "\n".join(lines) + "\n"
 
 
+OPENH264_CEILING = "20M"
+
+
 def _video_encoder_options(recipe: Recipe, interlaced: bool, field_order: str = "") -> list[str]:
     video = recipe.video
     encoder = VIDEO_ENCODERS[video.codec]
@@ -214,6 +217,14 @@ def _video_encoder_options(recipe: Recipe, interlaced: bool, field_order: str = 
         return ["-c:v", "copy"]
     if video.codec == "ffv1":
         return ["-c:v", "ffv1", "-level", "3", "-g", "1", "-slicecrc", "1", "-slices", "16"]
+    if video.codec == "libopenh264":
+        # OpenH264 has no CRF.  Quality mode with the quantiser pinned gives constant quality;
+        # the bitrate is only a ceiling it must be given and never reaches at these sizes.
+        quantiser = str(video.quality)
+        return [
+            *("-c:v", "libopenh264", "-rc_mode", "quality", "-b:v", OPENH264_CEILING),
+            *("-qmin", quantiser, "-qmax", quantiser, "-profile:v", "high", "-coder", "cabac"),
+        ]
     options = ["-c:v", video.codec, encoder["quality"], str(video.quality), "-preset", video.speed]
     if video.codec == "hevc_nvenc":
         options += ["-rc", "vbr", "-b:v", "0"]

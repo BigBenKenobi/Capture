@@ -25,6 +25,9 @@ Work for v0.3 and later goes here.
   QTGMC, picture and sound restoration filters, colour and aspect handling, a persistent
   conversion queue, output validation, conversion records and history, and
   `python -m capture.conversion.cli`. See `docs/restoration-and-export.md`.
+- H.264 export on stock Fedora: where FFmpeg has no x264, H.264 viewing copies are encoded
+  with OpenH264 instead. The app names the encoder and the trade-off (bigger files) before
+  queuing, and explains how to install x264/x265 from RPM Fusion. H.265 has no stand-in.
 - The Convert tab now runs on that engine (`capture.ui.conversion_tab`): export profiles,
   restoration presets with per-filter reset, before/after and split-screen preview, sound
   preview and clipping check, and a queue that survives closing the app, pauses while

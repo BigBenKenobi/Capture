@@ -9,7 +9,8 @@ from tests, or from the command line (`python -m capture.conversion.cli`).
 | Area | Status |
 |---|---|
 | Commands, filter order, recipes, queue, validation | Automated tests, cloud, FFmpeg 6.1, 8.1 and 9.0 |
-| H.264 / H.265 profiles | Tested where libx264/libx265 exist. Fedora's `ffmpeg-free` has neither; the profiles are reported as unavailable there rather than failing mid-job |
+| H.264 profiles | Tested with x264 where it exists, and with OpenH264 (FFmpeg 8.1 and 9.0, and Fedora's `ffmpeg-free` in CI). **Pending**: playback of OpenH264 files on real players |
+| H.265 profile | Tested where libx265 exists. Fedora's `ffmpeg-free` has no H.265 encoder; the profile is reported as unavailable there, with how to get it, rather than failing mid-job |
 | QTGMC | Pipe plumbing tested with a stand-in. **Pending**: a real run on a machine with VapourSynth and havsfunc |
 | NVIDIA and AV1 encoders | Commands built and unit-tested. **Pending**: a run on hardware/builds that have them |
 | Restoration quality (denoise, chroma shift, hum, presets) | **Pending real VHS footage.** The built-in presets are starting points, not tuned corrections |
@@ -42,6 +43,24 @@ from tests, or from the command line (`python -m capture.conversion.cli`).
 
 Viewing profiles mask the bottom 8 lines (head-switching noise) with a black
 border so the frame keeps its standard size.
+
+## Encoders on stock Fedora
+
+Fedora's own FFmpeg (`ffmpeg-free`) has no x264 and no x265. It does have OpenH264
+(H.264) and SVT-AV1.
+
+- **H.264 profiles** fall back to OpenH264 automatically when x264 is missing
+  (`Capabilities.adapt`). The Convert tab and the command line say so before the job is
+  queued, the queue shows "OpenH264" beside the profile, and the conversion record stores
+  the recipe that really ran. Trade-offs: a noticeably bigger file for the same quality,
+  no speed setting, no chosen H.264 level, and progressive 8-bit 4:2:0 only. OpenH264 has
+  no CRF, so quality is a fixed quantiser (14 to 36, lower is better); an x264 quality
+  number is moved up by 4, which errs towards quality. Interlaced, 4:2:2, 10-bit and
+  restored-category H.264 are never swapped; those need x264.
+- **H.265** has no stand-in. The app explains that it is missing and offers the encoders
+  that are present (H.264 or AV1).
+- **To get x264 and x265**: enable the RPM Fusion free repository, then run
+  `sudo dnf swap ffmpeg-free ffmpeg --allowerasing`. Capture picks them up on the next start.
 
 ## The master is never at risk
 

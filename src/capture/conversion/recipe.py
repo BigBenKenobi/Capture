@@ -71,6 +71,19 @@ VIDEO_ENCODERS: dict[str, dict[str, Any]] = {
         speed_default="slow",
         pix_fmts=("yuv420p", "yuv422p", "yuv420p10le", "yuv422p10le"),
     ),
+    # Fedora's stock FFmpeg ships this instead of x264.  It is driven by a fixed quantiser
+    # (there is no CRF), encodes progressive 8-bit 4:2:0 only and has no speed presets.
+    "libopenh264": dict(
+        title="H.264 (OpenH264)",
+        result="h264",
+        lossless=False,
+        quality="qp",
+        range=(14, 36),
+        default=22,
+        speeds=["standard"],
+        speed_default="standard",
+        pix_fmts=("yuv420p",),
+    ),
     "libx265": dict(
         title="H.265 (x265)",
         result="hevc",
@@ -113,10 +126,18 @@ AUDIO_ENCODERS: dict[str, dict[str, Any]] = {
     "aac": dict(title="AAC", result="aac", lossless=False, bitrates=(96, 320)),
     "libopus": dict(title="Opus", result="opus", lossless=False, bitrates=(64, 256)),
 }
+OPENH264_NOTE = (
+    "Encoding with OpenH264, the H.264 encoder in Fedora's stock FFmpeg. It plays everywhere x264 files do, "
+    "but needs a noticeably bigger file for the same quality, has no speed setting and cannot be given an "
+    "H.264 level."
+)
 CONTAINERS: dict[str, dict[str, Any]] = {
     "mkv": dict(title="MKV", format="matroska", video=set(VIDEO_ENCODERS), audio=set(AUDIO_ENCODERS)),
     "mp4": dict(
-        title="MP4", format="mp4", video={"libx264", "libx265", "hevc_nvenc", "libsvtav1"}, audio={"aac", "libopus"}
+        title="MP4",
+        format="mp4",
+        video={"libx264", "libopenh264", "libx265", "hevc_nvenc", "libsvtav1"},
+        audio={"aac", "libopus"},
     ),
 }
 
@@ -393,6 +414,8 @@ class Recipe:
             )
         if self.stays_interlaced() and self.source.field_order == "unknown" and not self.passthrough():
             notes.append("The field order is unknown, so the output is not labelled with one.")
+        if self.video.codec == "libopenh264":
+            notes.append(OPENH264_NOTE)
         loudness = self.audio_restoration.loudness
         if (
             loudness.enabled

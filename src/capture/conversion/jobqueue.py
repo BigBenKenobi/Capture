@@ -165,6 +165,8 @@ def estimate_bytes(recipe: Recipe, seconds: float, source_bytes: int = 0, source
     encoder = VIDEO_ENCODERS[recipe.video.codec]
     efficiency = {"h264": 1.0, "hevc": 0.6, "av1": 0.5}[encoder["result"]]
     reference = {"h264": 18, "hevc": 20, "av1": 28}[encoder["result"]]
+    if recipe.video.codec == "libopenh264":  # A fixed quantiser on its own scale, and less efficient than x264.
+        efficiency, reference = 1.5, 22
     megabits = 5.0 * efficiency * 2 ** ((reference - recipe.video.quality) / 6) * (1.4 if frames == 2 else 1.0)
     audio = recipe.audio.bitrate_kbps / 1000 if recipe.audio.codec in ("aac", "libopus") else 1.0
     return int(seconds * (megabits + audio) * 1_000_000 / 8)
