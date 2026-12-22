@@ -1,6 +1,8 @@
 """Offscreen Qt fixtures. The whole folder is skipped when PySide6 is not installed."""
 
+import logging
 import os
+import time
 
 import pytest
 
@@ -31,17 +33,69 @@ def settings(tmp_path):
 
     store = QSettings(str(tmp_path / "settings.ini"), QSettings.Format.IniFormat)
     store.setValue("output_root", str(tmp_path / "captures"))
+    store.setValue("auto_convert", "false")
     return store
 
 
-def wait_until(qapp, condition, timeout=10.0, message="condition"):
-    """Process Qt events until ``condition()`` is true."""
-    import time
+@pytest.fixture
+def wait_until(qapp):
+    """``wait_until(condition, timeout=10, message="...")`` runs the Qt event loop until it is true."""
 
-    deadline = time.monotonic() + timeout
-    while time.monotonic() < deadline:
+    def wait(condition, timeout=10.0, message="condition"):
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            qapp.processEvents()
+            if condition():
+                return
+            time.sleep(0.01)
+        raise AssertionError(f"Timed out after {timeout}s waiting for {message}")
+
+    return wait
+
+
+@pytest.fixture
+def make_window(qapp, settings, tmp_path, monkeypatch):
+    """Build the main window with private settings, logs and (by default) no capture hardware."""
+    from capture.diagnostics import logs
+    from capture.ui import main_window
+
+    monkeypatch.setenv("CAPTURE_STATE_DIR", str(tmp_path / "state"))
+    monkeypatch.delenv("CAPTURE_SOURCE", raising=False)
+    monkeypatch.setattr(main_window, "find_devices", lambda: (None, None))
+    windows = []
+
+    def build(source=None):
+        if source:
+            settings.setValue("source", source)
+        qapp.setStyleSheet(main_window.theme())
+        logs.configure_logging()
+        window = main_window.MainWindow(settings)
+        logs.install_exception_hooks(window.crash_notifier.crashed.emit)
+        window.show()
         qapp.processEvents()
-        if condition():
-            return
-        time.sleep(0.01)
-    raise AssertionError(f"Timed out after {timeout}s waiting for {message}")
+        windows.append(window)
+        return window
+
+    yield build
+    for window in windows:
+        recorder = window.record.recorder
+        if recorder is not None:  # a test failed mid-recording: stop cleanly before tearing down
+            recorder.stop.request("test teardown")
+            recorder.thread.join(timeout=60)
+        window.record.shutdown()
+        window.convert.shutdown()
+        if window.crash_dialog is not None:
+            window.crash_dialog.close()
+        window.close()
+        window.deleteLater()
+    logs.remove_exception_hooks()
+    logger = logging.getLogger(logs.LOGGER)
+    for handler in list(logger.handlers):
+        logger.removeHandler(handler)
+        handler.close()
+    qapp.processEvents()
+
+
+@pytest.fixture
+def window(make_window):
+    return make_window()

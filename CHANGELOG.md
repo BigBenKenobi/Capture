@@ -46,7 +46,20 @@ development plan (v0.2 engineering foundation, v0.3 reliable recording, and so o
   exceptions on any thread, a "Copy technical details" button and an exportable diagnostic
   report (`capture diagnostics`, and the Diagnostics menu in the window).
 
+- A "Test signal (no hardware)" source on the Record tab. It records the engine's generated
+  PAL signal through the same recorder as a tape, marks the session `synthetic`, and lets
+  the whole record, check, library and convert workflow be tried and tested without a
+  capture device.
+- Offscreen GUI tests for start-up, source selection, record, stop, the recording timer,
+  closing the window while recording, post-capture checks, the Library, the conversion
+  queue (create, complete, cancel, fail), invalid settings, missing FFmpeg and damaged
+  metadata.
+
 ### Fixed
+- Starting a recording into a folder that did not exist yet raised an error when a stop
+  timer was set.
+- A failed or cancelled conversion could delete a file that already existed at its output
+  path. Only an output the job itself created is removed now.
 - An unexpected error on the recorder thread left the window stuck in "recording".
 - An early stop is no longer recorded as a plain "pass". It is "stopped early" with its own
   integrity result. Sessions recorded before this change are reinterpreted when loaded;
