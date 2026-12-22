@@ -144,3 +144,30 @@ def test_recording_settings_never_block_a_recording(window, monkeypatch):
     assert app_settings.recording_settings(window) == {}
     del window.store
     assert app_settings.recording_settings(window) == {}
+
+
+def test_record_panel_rows_are_not_cut_short(window, qapp):
+    """Found on the workstation: "Monitor onl" and "Keep the screen on while recordin"."""
+    record = window.record
+    qapp.processEvents()
+    mode = record.end_of_tape.mode
+    for index in range(mode.count()):
+        mode.setCurrentIndex(index)
+        qapp.processEvents()
+        assert mode.width() >= mode.sizeHint().width(), mode.itemText(index)
+    assert record.end_of_tape.after.width() >= record.end_of_tape.after.sizeHint().width()
+    assert record.display_awake.width() >= record.display_awake.sizeHint().width()
+
+
+def test_record_panel_grows_with_a_wider_font_but_not_without_limit(window, qapp):
+    from capture.ui import main_window
+
+    record = window.record
+    font = record.font()
+    font.setPointSizeF(font.pointSizeF() * 1.4)
+    for widget in (record.end_of_tape.mode, record.end_of_tape.after, record.display_awake):
+        widget.setFont(font)
+    record.fit_side_panel()
+    qapp.processEvents()
+    assert main_window.SIDE_PANEL_WIDTH < record.side.width() <= main_window.SIDE_PANEL_WIDEST
+    assert record.end_of_tape.mode.width() >= record.end_of_tape.mode.sizeHint().width()

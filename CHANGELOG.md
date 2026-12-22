@@ -7,6 +7,13 @@ development plan (v0.2 engineering foundation, v0.3 reliable recording, and so o
 
 Work for v0.3 and later goes here.
 
+### Fixed
+
+- Record tab: "Monitor only" and "Keep the screen on while recording" were cut short on desktops
+  with a wider font. The control panel now sizes itself to its widest row.
+- The hardware check lists now state what closing the window during a recording should do: the
+  app refuses to close and keeps recording. The behaviour itself is unchanged.
+
 ### Changed
 
 - Every setting now takes effect: background-check limits, default capture and audio device,
@@ -126,6 +133,13 @@ Work for v0.3 and later goes here.
   integrity result. Sessions recorded before this change are reinterpreted when loaded;
   their files are unchanged.
 - A damaged `tape.json` or `report.json` could stop the Library or Convert tab from loading.
+
+### Fixed
+
+- Record tab: "Monitor only" and "Keep the screen on while recording" were cut short on desktops
+  with a wider font. The control panel now sizes itself to its widest row.
+- The hardware check lists now state what closing the window during a recording should do: the
+  app refuses to close and keeps recording. The behaviour itself is unchanged.
 
 ### Changed
 - The scripts in `examples/` moved into the package unchanged in behaviour:

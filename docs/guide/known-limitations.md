@@ -25,7 +25,8 @@ the tape, and back up.
 
 ## Still to be tested on the workstation with the USB-Live2
 
-- [ ] Stop button and closing the window during a recording, in the app.
+- [ ] Stop button during a recording, in the app.
+- [ ] Trying to close the window during a recording: the app should refuse and keep recording.
 - [ ] Unplugging the USB-Live2 during a recording.
 - [ ] Removing and reconnecting the composite lead; an audio interruption.
 - [ ] Three-hour and four-hour continuous recordings, with memory use watched.

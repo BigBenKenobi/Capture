@@ -275,7 +275,8 @@ metadata belongs to the GUI tests.
 All pending; none can be claimed from the tests above.
 
 - [ ] Stop button during recording
-- [ ] Window close during recording
+- [ ] Window close during recording: the app refuses to close, shows "Stop the recording and wait for
+      the file to be finished before closing." with OK, and the recording carries on undisturbed
 - [ ] Recording timer completion
 - [ ] USB disconnection (also: capture the exact FFmpeg log lines)
 - [ ] Composite lead removal and reconnection (also: tune blank and blue thresholds)

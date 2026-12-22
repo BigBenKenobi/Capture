@@ -66,6 +66,8 @@ class EndOfTapeControl(QWidget):
             "Stop automatically counts down and stops unless you cancel or the picture returns.\n"
             "For a fixed length, use “Stop after” above."
         )
+        # Size the list for its longest entry, so neither entry is ever cut short.
+        self.mode.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToContents)
         self.after = QSpinBox()
         self.after.setRange(1, 30)
         self.after.setSuffix(" min blank")

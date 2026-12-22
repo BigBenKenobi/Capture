@@ -413,6 +413,10 @@ def stat_label():
 
 # ---------------------------------------------------------------- Record tab
 
+SIDE_PANEL_WIDTH = 340  # the Record tab's control panel: never narrower than this
+SIDE_PANEL_WIDEST = 460  # nor wider, so the preview always keeps most of the window
+
+
 class RecordTab(QWidget):
     recorded = Signal(str, bool)  # session folder, checks passed
     saved = Signal(str)  # session folder: the file is finished, its check is still to come
@@ -503,7 +507,8 @@ class RecordTab(QWidget):
         form.addRow("Device", self.device_row)
         form.addRow("Input", self.input)
         form.addRow("Preview fields", self.field)
-        form.addRow("", self.display_awake)
+        form.addRow(self.display_awake)  # across both columns, so its text is never cut short
+        self.form = form
 
         self.button = QPushButton("●  Record")
         self.button.setMinimumHeight(56)
@@ -565,7 +570,8 @@ class RecordTab(QWidget):
         right.addStretch()
         side = QWidget()
         side.setLayout(right)
-        side.setFixedWidth(340)
+        self.side = side
+        self.fit_side_panel()
 
         layout = QHBoxLayout(self)
         layout.addLayout(left, 1)
@@ -658,6 +664,26 @@ class RecordTab(QWidget):
         self.style_button("stop" if state == "recording" else "busy" if recording else "record")
         self.stats["state"].setText({"idle": "Ready", "starting": "Starting", "recording": "Recording",
                                      "stopping": "Finishing file", "checking": "Checking master"}[state])
+
+    def fit_side_panel(self):
+        """Make the control panel wide enough for its widest row in the font actually in use.
+
+        A fixed width cut "Monitor only" and the screen option short on a desktop whose font is
+        wider than the one the layout was drawn with.
+        """
+        for widget in (self, self.end_of_tape, self.end_of_tape.mode, self.end_of_tape.after, self.display_awake):
+            widget.ensurePolished()
+        labels = [self.form.itemAt(row, QFormLayout.ItemRole.LabelRole) for row in range(self.form.rowCount())]
+        label_width = max((item.widget().sizeHint().width() for item in labels if item and item.widget()), default=0)
+        margins = self.side.layout().contentsMargins()
+        edge = margins.left() + margins.right()
+        fields = label_width + self.form.horizontalSpacing() + self.end_of_tape.sizeHint().width()
+        needed = max(fields, self.display_awake.sizeHint().width()) + edge + 12
+        self.side.setFixedWidth(max(SIDE_PANEL_WIDTH, min(needed, SIDE_PANEL_WIDEST)))
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        self.fit_side_panel()  # fonts and the theme are final only once the tab is shown
 
     # -- idle preview
     def select_device(self):
