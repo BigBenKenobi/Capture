@@ -45,9 +45,6 @@ the tape, and back up.
 
 ## Features not finished
 
-- **The Convert tab** still offers its original four presets. The new export engine
-  (profiles, restoration filters, a queue that survives restarts) is complete and tested but
-  is being connected to the tab; until then it is available from the command line.
 - **Some settings are saved but not yet acted on.** Folders, notifications, the disk-space
   thresholds, keeping the display awake, window size and position, and the theme are
   connected. The background-work, default-device, default-preset, calibration-profile and
@@ -70,7 +67,7 @@ the tape, and back up.
 - Capture is installed from a downloaded RPM. Automatic updates through COPR are not set up
   yet.
 - No Flatpak.
-- Fedora's own FFmpeg cannot make H.264 or H.265 copies; that needs RPM Fusion's FFmpeg.
+- Fedora's own FFmpeg cannot make H.264 or H.265 copies; that needs RPM Fusion's `libavcodec-freeworld` (or its full `ffmpeg`).
 
 ## Design limits you should know about
 

@@ -60,10 +60,8 @@ known-first-party = ["capture"]
 "src/capture/engine/preview_check.py" = ["E", "W", "B", "UP", "I"]
 "src/capture/engine/hardware_capture.py" = ["E", "W", "B", "UP", "I"]
 "src/capture/ui/main_window.py" = ["E", "W", "B", "UP", "I"]
-"src/capture/ui/convert_tab.py" = ["E", "W", "B", "UP", "I"]
 "tests/integration/test_preview_check.py" = ["E", "W", "B", "UP", "I"]
 "tests/integration/test_hardware_capture.py" = ["E", "W", "B", "UP", "I"]
-"tests/unit/test_convert_tab.py" = ["E", "W", "B", "UP", "I"]
 "examples/*.py" = ["E402"]
 
 [tool.ruff.format]
@@ -72,10 +70,8 @@ exclude = [
     "src/capture/engine/preview_check.py",
     "src/capture/engine/hardware_capture.py",
     "src/capture/ui/main_window.py",
-    "src/capture/ui/convert_tab.py",
     "tests/integration/test_preview_check.py",
     "tests/integration/test_hardware_capture.py",
-    "tests/unit/test_convert_tab.py",
 ]
 
 [tool.mypy]

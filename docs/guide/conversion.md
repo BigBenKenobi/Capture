@@ -8,27 +8,38 @@ changed.
 ## In the app
 
 1. In the **Library**, select a recording and press **Convert…**, or open the **Convert**
-   tab and choose a master.
-2. Choose a preset.
-3. Check the before-and-after preview.
-4. Add it to the queue. Several conversions can wait in the queue, and you can keep
-   recording while they wait.
+   tab and press **Choose master…**.
+2. Check **Field order** and **Shape** (4:3 or 16:9) under Source. They come from the
+   recording; set the field order on the Calibrate tab if it is unknown.
+3. Choose a **Profile** on the **Output** page. The **Picture** and **Sound** pages hold the
+   restoration settings ([Restoration](restoration.md)); each has a **Reset** button.
+4. Use the **Preview** to compare before and after at any point in the recording. **Play
+   original** and **Play processed** let you hear the difference, and **Check for clipping**
+   looks for distorted sound.
+5. Press **Add to queue**, then **Start queue**.
+
+Tick **Convert automatically after each good recording** to have every recording that
+passes its checks added to the queue with the current settings.
 
 ## Which format?
 
 | You want | Choose | Needs |
 |---|---|---|
-| Plays almost anywhere, including older televisions | H.264 | The full FFmpeg from RPM Fusion |
-| Smaller files for newer televisions, computers and phones | H.265 | The full FFmpeg from RPM Fusion |
+| Plays almost anywhere, including older televisions | H.264 | The extra codecs from RPM Fusion |
+| Smaller files for newer televisions, computers and phones | H.265 | The extra codecs from RPM Fusion |
 | Smallest files for modern devices | AV1 | Included in Fedora's own FFmpeg |
 | A high-quality copy for further editing | Restored copy (lossless) | Nothing extra |
 
 Fedora's own FFmpeg package (`ffmpeg-free`) leaves out the H.264 and H.265 encoders.
-**Diagnostics > Check this computer…** tells you which you have and how to switch:
+**Diagnostics > Check this computer…** tells you which you have. To add them, enable RPM Fusion and run:
 
 ```
-sudo dnf swap ffmpeg-free ffmpeg --allowerasing      # after enabling RPM Fusion
+sudo dnf install libavcodec-freeworld
 ```
+
+This adds the encoders beside the FFmpeg you already have. FFmpeg then prints
+"WARNING: library configuration mismatch" when run in a terminal; that is expected and
+harmless. If you already use RPM Fusion's full `ffmpeg` package, you need nothing more.
 
 Presets that your FFmpeg cannot make are shown as unavailable rather than failing halfway.
 
@@ -56,10 +67,10 @@ Things worth knowing:
 
 ## The queue
 
-Conversions wait in a queue that **survives closing the app**. You can pause, cancel, retry
-and reorder jobs. A job that was running when the app closed or the computer lost power
-starts again from the beginning; its half-written file is removed, never left looking
-finished.
+Conversions wait in a queue that **survives closing the app**. **Cancel**, **Retry**,
+**Remove**, **Up**, **Down** and **Clear finished** manage it. A job that was running when
+the app closed or the computer lost power starts again from the beginning; its half-written
+file is removed, never left looking finished.
 
 Each finished file is checked before it gets its final name: that it opens, has the
 expected length, picture and sound, and the right shape and colour information.
@@ -81,7 +92,6 @@ exact settings and commands used) and a log, so any copy can be reproduced.
 
 ## Status
 
-The conversion engine, profiles, queue and output checks are complete and tested
-automatically. The Convert tab is being moved onto this engine; until that release it offers
-its original four presets with deinterlacing, cropping and denoising. Playback on a range of
-real televisions and devices has not been checked yet.
+The Convert tab, profiles, queue and output checks are tested automatically. Playback on a
+range of real televisions and devices has not been checked yet, and the NVIDIA and AV1
+encoders have not been run on hardware that has them.

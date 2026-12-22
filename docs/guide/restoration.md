@@ -62,4 +62,7 @@ Settings you like can be saved as presets and reused on other tapes.
 
 ## Where to find it
 
-Restoration settings are part of making a copy; see [Making viewing copies](conversion.md).
+On the **Convert** tab, the **Picture** and **Sound** pages hold these settings, each with
+its own **Reset**. **Restoration preset** with **Save as…** and **Delete** keeps settings you
+want to reuse. The preview shows before and after side by side as you change them. See
+[Making viewing copies](conversion.md) for the rest of the tab.

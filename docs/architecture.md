@@ -17,7 +17,7 @@ src/capture/
         hardware_capture.py   recorder, growing-master observer, input audit, validation, CLI
     ui/                 Qt (PySide6) window
         main_window.py        Record and Library tabs, theme, main()
-        convert_tab.py        Convert tab and its FFmpeg command builders
+        conversion_tab.py     Convert tab: profiles, restoration, previews, queue
     settings/           paths, the settings store (store.py) and `capture settings`;
                         see docs/settings-and-setup.md
     firstrun/           first-run setup checks and `capture setup-check`

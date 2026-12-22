@@ -47,7 +47,7 @@ from ..notifications import Event, NotificationSettings, Notifier, default_backe
 from ..settings.store import SettingsStore
 from . import app_settings
 from .calibrate_tab import CalibrateTab
-from .convert_tab import ConvertTab
+from .conversion_tab import ConvertTab
 from .edit_tab import EditTab
 from .end_of_tape_control import EndOfTapeControl
 from .library_tab import LibraryTab

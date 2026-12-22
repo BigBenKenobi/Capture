@@ -235,7 +235,8 @@ def check_conversion_encoders(env: Environment) -> CheckResult:
     details = "Not available: " + (", ".join(absent + missing_filters) or "nothing")
     swap = (
         "Fedora's own FFmpeg (ffmpeg-free) leaves out the H.264 and H.265 encoders. To make copies that "
-        "televisions and phones play, enable RPM Fusion and run:  sudo dnf swap ffmpeg-free ffmpeg --allowerasing"
+        "televisions and phones play, enable RPM Fusion and run:  sudo dnf install libavcodec-freeworld  "
+        "This adds the encoders beside the FFmpeg you already have and replaces nothing."
     )
     software = [name for name in video if name != "hevc_nvenc"]
     compatible = [name for name in software if name in ("libx264", "libx265")]

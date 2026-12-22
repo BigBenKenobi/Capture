@@ -25,8 +25,16 @@ and `coreutils`. Capture then appears in the desktop's application list.
 
 Fedora's `ffmpeg-free` records and checks perfectly but cannot encode H.264 or H.265. To
 make those viewing copies, enable RPM Fusion and run
-`sudo dnf swap ffmpeg-free ffmpeg --allowerasing`. `capture setup-check` reports which
-applies.
+`sudo dnf install libavcodec-freeworld`, which adds the encoders beside the FFmpeg already
+installed. (Replacing it with RPM Fusion's full build,
+`sudo dnf swap ffmpeg-free ffmpeg --allowerasing`, also works.) `capture setup-check` reads
+FFmpeg's real encoder list, so it reports what the installed libraries can do. With
+`libavcodec-freeworld`, FFmpeg prints "WARNING: library configuration mismatch" in its
+banner; that is expected and Capture does not treat it as a fault.
+
+The package depends on the commands `/usr/bin/ffmpeg` and `/usr/bin/ffprobe`, not on a named
+FFmpeg package. Whichever FFmpeg is already installed satisfies it, so installing, upgrading
+or removing Capture never replaces FFmpeg or its libraries.
 
 ## Building
 

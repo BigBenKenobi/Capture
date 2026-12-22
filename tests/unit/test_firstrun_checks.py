@@ -32,6 +32,27 @@ NO_VIEWING_ENCODERS = """Encoders:
  V....D ffv1                 FFmpeg video codec #1
  A....D aac                  AAC
 """
+# What `ffmpeg -encoders` prints on Fedora 45 with ffmpeg-free plus RPM Fusion's
+# libavcodec-freeworld: the program and its library were configured differently, FFmpeg
+# says so, and the encoders that count are the ones the library really has.
+FREEWORLD_BANNER = """ffmpeg version 9.0.3 Copyright (c) 2000-2026 the FFmpeg developers
+  configuration: --disable-encoders --enable-encoder=ffv1 --enable-encoder=aac --enable-libsvtav1
+
+  WARNING: library configuration mismatch
+  avcodec     configuration: --enable-gpl --enable-libx264 --enable-libx265 --enable-libsvtav1
+"""
+FREEWORLD_ENCODERS = """Encoders:
+ V..... = Video
+ A..... = Audio
+ ------
+ V....D ffv1                 FFmpeg video codec #1
+ V....D libsvtav1            SVT-AV1(Scalable Video Technology for AV1) encoder (codec av1)
+ V....D libx264              libx264 H.264 / AVC / MPEG-4 AVC / MPEG-4 part 10 (codec h264)
+ V....D libx264rgb           libx264 H.264 / AVC / MPEG-4 AVC / MPEG-4 part 10 RGB (codec h264)
+ V....D libx265              libx265 H.265 / HEVC (codec hevc)
+ A....D aac                  AAC (Advanced Audio Coding)
+ A....D libopus              libopus Opus (codec opus)
+"""
 FILTERS = """Filters:
  TS. bwdif             V->V       Deinterlace
  TSC hqdn3d            V->V       Denoise
@@ -187,6 +208,39 @@ def test_stock_fedora_ffmpeg_without_viewing_encoders_is_a_warning_not_a_problem
     assert result.status == WARNING
     assert "Recording works" in result.summary
     assert "RPM Fusion" in result.action and "libx265" in result.details
+
+
+def test_ffmpeg_free_with_freeworld_codecs_is_ready_despite_the_mismatch_warning(computer):
+    """Fedora's ffmpeg program with RPM Fusion's codec library: the encoder list is what counts."""
+    original = computer.run
+
+    def run(command, **kwargs):
+        result = original(command, **kwargs)
+        banner = "" if "-hide_banner" in command else FREEWORLD_BANNER
+        return subprocess.CompletedProcess(command, 0, stdout=result.stdout, stderr=banner)
+
+    computer.encoders = FREEWORLD_ENCODERS
+    computer.run = run
+    result = checks.check_conversion_encoders(computer.env())
+    assert result.status == OK
+    assert {"libx264", "libx265"} <= set(result.data["video"])
+    assert "mismatch" not in result.summary + result.details
+
+
+def test_a_printed_mismatch_warning_is_never_read_as_a_missing_format(computer):
+    """Even if FFmpeg prints its banner anyway, the warning and configure lines are ignored."""
+    original = computer.run
+
+    def run(command, **kwargs):
+        result = original(command, **kwargs)
+        return subprocess.CompletedProcess(command, 0, stdout=result.stdout, stderr=FREEWORLD_BANNER)
+
+    computer.encoders = FREEWORLD_ENCODERS
+    computer.run = run
+    assert checks.check_conversion_encoders(computer.env()).status == OK
+    computer.encoders = FREE_ENCODERS  # the library really lacks them: the banner must not hide that
+    result = checks.check_conversion_encoders(computer.env())
+    assert result.status == WARNING and "libavcodec-freeworld" in result.action
 
 
 # ------------------------------------------------------------------ devices
