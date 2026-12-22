@@ -21,9 +21,9 @@ SCHEMA_KEY = "schema_version"
 SESSION = "session"  # session.json: how the recording was made, and its states
 TAPE = "tape"  # tape.json: what is on the tape (owned by capture.metadata.tape)
 REPORT = "report"  # report.json: verification report
-RECIPE = "recipe"  # <name>.convert.json: conversion recipe
+RECIPE = "recipe"  # <name>.convert.json: conversion record (recipe, commands, validation)
 
-CURRENT: dict[str, int] = {SESSION: 1, TAPE: 1, REPORT: 1, RECIPE: 1}
+CURRENT: dict[str, int] = {SESSION: 1, TAPE: 1, REPORT: 1, RECIPE: 2}
 
 Migration = Callable[[dict[str, Any]], dict[str, Any]]
 
