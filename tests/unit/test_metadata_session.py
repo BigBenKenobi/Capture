@@ -5,7 +5,7 @@ import json
 import pytest
 
 from capture.metadata import schema
-from capture.metadata.session import load_session, save_state, update_state
+from capture.metadata.session import load_session, recording_state_from_report, save_state, update_state
 from capture.metadata.states import IntegrityState, RecordingState, SignalQualityState
 from capture.recording import lifecycle
 
@@ -212,3 +212,9 @@ def test_lifecycle_reports_a_warning_instead_of_raising(tmp_path):
     missing = tmp_path / "does-not-exist"
     warning = lifecycle.checking_started(missing)
     assert warning and "Could not update the session state" in warning
+
+
+def test_a_stop_forced_by_low_disk_space_is_an_interruption_not_a_normal_end():
+    for reason in ("disk space low", "storage unavailable"):
+        report = {"clean_exit": True, "stop": {"reason": reason}, "capture_seconds": 600}
+        assert recording_state_from_report(report, 0) is RecordingState.INTERRUPTED

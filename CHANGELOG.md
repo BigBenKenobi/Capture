@@ -39,6 +39,19 @@ Work for v0.3 and later goes here.
 - The Library shows the recording state and the integrity result side by side, and lists
   sessions with damaged or missing metadata with a warning instead of failing.
 
+- Recording reliability (Milestone 2, `docs/reliability.md`):
+  - Interrupted recordings are found when the app starts and can be recovered into a separate
+    file with one button, or with `python -m capture.recovery`. The master is never modified
+    and a recovered recording is never labelled clean.
+  - Disk-space check before recording and a safe automatic stop, with a finalisation reserve,
+    before the disk fills; a missing or read-only drive is explained.
+  - Live capture health in the Record tab: frames, proven missing frames, frame rate, audio
+    clock, device connection and plain-language signal warnings. Signal events are saved to
+    `evidence/signal-events.json`.
+  - The computer is kept from suspending while recording, and released even after a crash.
+  - Persistent background job queue and workload governor (not yet used by the window).
+  - Failure-injection tests for all twelve scenarios in the plan. Hardware checks are pending.
+
 - Calibration tools (`capture.calibration`, Milestone 3), usable from
   `python -m capture.calibration` until the app screens arrive:
   - Field-order measurement from the picture, with a confidence level and an explicit
@@ -56,6 +69,9 @@ Work for v0.3 and later goes here.
 - Quality event timeline model (`capture.events`): merges live signal events, scan results
   and bookmarks; jump targets; reports as text, Markdown, CSV and JSON.
 - `docs/calibration.md`: the calibration and audio sync guide, including tolerances.
+- End-of-tape controls on the Record tab: monitor only (default) or automatic stop after a
+  chosen blank time, judged from the live picture, with a countdown, a "Keep recording"
+  cancel button and a decision log saved with the session and shown on the timeline.
 - Calibrate tab in the app: side-by-side TFF/BFF field-order preview with slow motion and
   field and frame stepping, field-order measurement and per-tape override; audio sync
   measurement with a waveform and hand-picked cue pairs; the quality event timeline with
