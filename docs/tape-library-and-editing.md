@@ -17,6 +17,8 @@ call them.
 | `capture.editing.timeline` / `waveform` | Timecodes, zoom, stepping, audio overview |
 | `capture.workflow.batch` | Tape queue, numbering, templates, parts, batch job planning |
 | `capture.notifications` | Desktop notifications and optional sound |
+| `capture.ui.edit_tab` | The Edit screen: timeline, marks, programmes, export |
+| `capture.ui.library_tab` | The Library screen: search, sort, filter, tape details, safe removal |
 
 ## Session folder layout (version 2)
 
@@ -77,6 +79,26 @@ reason reported:
 
 `<name>.export.json` records the ranges, sample numbers, command and checks.
 
+## The screens
+
+**Edit.** Choose a recording; the first time, it is indexed in the background
+(a long tape without packet evidence takes a few minutes, once). Click or
+drag on the timeline to move, scroll to zoom, Left/Right to step one frame,
+Shift+Left/Right one second. Mark in (I) and Mark out (O), then Add
+programme; or add a bookmark (B) where each programme starts and use Split
+tape at bookmarks. Undo with Ctrl+Z, save with Ctrl+S. Export writes verified
+lossless copies to the recording's `derivatives` folder and never replaces an
+existing file.
+
+**Library.** Search covers labels, titles, people, places, tags and notes.
+States shown and filtered are read through `capture.metadata.session`, the
+same reader the rest of the app uses. Tape details are saved to `tape.json`.
+Remove moves the folder to `.capture-trash` inside the library after the
+folder name is typed; nothing is deleted. Rebuild index rereads every folder.
+
+Finished recordings, check results and exports raise a desktop notification
+(not in offscreen test sessions).
+
 ## Verification status
 
 | Area | Status |
@@ -85,6 +107,8 @@ reason reported:
 | Lossless export, frame and sample exactness, master unchanged | Automated, CLOUD (synthetic PAL-shaped FFV1 + PCM masters, including one with a late start, slow clock and offset sound): passed |
 | Tape metadata, library index rebuild, duplicates, safe removal | Automated, CLOUD: passed |
 | Batch workflow and notification logic | Automated, CLOUD: passed |
+| Edit and Library screens, window wiring | Automated offscreen, CLOUD: passed |
+| Edit and Library screens on the Fedora desktop (layout, picture stepping speed) | PENDING: LOCAL HARDWARE |
 | Export from a real USB-Live2 capture | PENDING: LOCAL HARDWARE |
 | Desktop notification and sound delivery on the Fedora desktop | PENDING: LOCAL HARDWARE |
 | Thumbnail and export speed on a multi-hour master | PENDING: LOCAL HARDWARE |
@@ -96,4 +120,4 @@ reason reported:
   through the whole master once (no decoding). It is cached afterwards.
 * Sound that begins before the first exported frame is not included; sound
   that runs past the last frame of the tape is.
-* The editing and library screens in the app are a separate change.
+* The batch tape queue (`capture.workflow.batch`) is not yet on the Record screen.

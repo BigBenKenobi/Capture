@@ -36,9 +36,9 @@ def window(qapp, settings, tmp_path, monkeypatch):
     qapp.processEvents()
 
 
-def test_application_starts_with_three_tabs_and_no_device(window, qapp, tmp_path):
+def test_application_starts_with_its_tabs_and_no_device(window, qapp, tmp_path):
     tabs = window.centralWidget()
-    assert [tabs.tabText(index) for index in range(tabs.count())] == ["Record", "Convert", "Library"]
+    assert [tabs.tabText(index) for index in range(tabs.count())] == ["Record", "Convert", "Edit", "Library"]
     assert window.windowTitle() == "Capture"
     assert window.record.root == tmp_path / "captures"
     qapp.processEvents()
