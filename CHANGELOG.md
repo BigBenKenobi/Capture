@@ -13,6 +13,8 @@ Work for v0.3 and later goes here.
   with a wider font. The control panel now sizes itself to its widest row.
 - The hardware check lists now state what closing the window during a recording should do: the
   app refuses to close and keeps recording. The behaviour itself is unchanged.
+- Guides: the Recover button appears only when a recording's file was never finished (a crash
+  or power cut). After an unplugged device the part is kept, finished and marked interrupted.
 
 ### Changed
 
