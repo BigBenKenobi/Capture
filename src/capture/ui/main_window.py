@@ -11,6 +11,7 @@ from argparse import Namespace
 from array import array
 from datetime import datetime
 import html
+import json
 import logging
 import math
 import os
@@ -27,7 +28,7 @@ from PySide6.QtCore import QObject, QSettings, Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import QColor, QDesktopServices, QIcon, QImage, QPainter, QPixmap
 from PySide6.QtWidgets import (
     QApplication, QComboBox, QFileDialog, QFormLayout, QGridLayout, QGroupBox, QHBoxLayout,
-    QLabel, QLineEdit, QListWidget, QListWidgetItem, QMainWindow, QMenu, QMessageBox, QPushButton,
+    QLabel, QLineEdit, QMainWindow, QMenu, QMessageBox, QPushButton,
     QSizePolicy, QSpinBox, QTabWidget, QToolButton, QVBoxLayout, QWidget,
 )
 
@@ -43,11 +44,14 @@ from ..recording.guard import RecordingGuard
 from ..recovery import RecoveryRefused, recover_session, scan_library
 from ..reliability import disk as disk_guard
 from ..settings.paths import default_capture_root
-from .archive_actions import ArchiveActions
+from ..notifications import Event, NotificationSettings, Notifier, default_backends
 from .background_checks import BackgroundChecks
 from .calibrate_tab import CalibrateTab
 from .convert_tab import ConvertTab
+from .edit_tab import EditTab
 from .end_of_tape_control import EndOfTapeControl
+from .library_tab import LibraryTab
+from .queue_tab import QueueTab
 
 RESOURCES = Path(__file__).resolve().parents[1] / "resources"
 log = logging.getLogger("capture.ui")
@@ -969,69 +973,6 @@ class RecordTab(QWidget):
 
 # ---------------------------------------------------------------- Library tab
 
-class LibraryTab(QWidget):
-    def __init__(self, record):
-        super().__init__()
-        self.record = record
-        self.list = QListWidget()
-        self.list.itemDoubleClicked.connect(self.play)
-        self.list.setTextElideMode(Qt.TextElideMode.ElideNone)
-        self.list.setWordWrap(True)
-        play = QPushButton("Play master")
-        play.clicked.connect(lambda: self.play(self.list.currentItem()))
-        folder = QPushButton("Open folder")
-        folder.clicked.connect(self.open_folder)
-        refresh = QPushButton("Refresh")
-        refresh.clicked.connect(self.refresh)
-        buttons = QHBoxLayout()
-        for button in (play, folder):
-            buttons.addWidget(button)
-        buttons.addStretch()
-        buttons.addWidget(refresh)
-        layout = QVBoxLayout(self)
-        layout.addWidget(self.list)
-        layout.addLayout(buttons)
-        self.archive = ArchiveActions(self, getattr(record, "settings", None))
-        layout.addWidget(self.archive)
-        record.recorded.connect(lambda *_: self.refresh())
-        self.refresh()
-
-    def refresh(self):
-        self.list.clear()
-        root = self.record.root
-        if not root.exists():
-            return
-        sessions = sorted((path for path in root.iterdir() if (path / "master.mkv").exists()),
-                          key=lambda path: (path / "master.mkv").stat().st_mtime, reverse=True)
-        for path in sessions:
-            # load_session never raises: damaged metadata is listed, not fatal.
-            session = load_session(path, live=self.record.busy() and path == self.record.output)
-            integrity = session.state.integrity
-            colour = {IntegrityState.PASSED: "#66bb6a", IntegrityState.FAILED: "#ef5350"}.get(integrity, "#9a9ca3")
-            if session.state.was_interrupted and integrity is not IntegrityState.FAILED:
-                colour = "#ffa726"
-            verdict = f"{session.state.summary()}  ·  {session.state.archive.label}"
-            if session.problems:
-                verdict += "  ·  ⚠ " + "; ".join(session.problems)
-            size = human_bytes((path / "master.mkv").stat().st_size)
-            when = datetime.fromtimestamp((path / "master.mkv").stat().st_mtime).strftime("%d %b %Y, %H:%M")
-            copies = sorted(p.suffix[1:].upper() for p in path.iterdir() if p.suffix in (".mp4", ".mkv")
-                            and p.name != "master.mkv")
-            extra = f"  ·  copies: {', '.join(copies)}" if copies else ""
-            item = QListWidgetItem(dot(colour), f"{session.name}\n{when}  ·  {size}  ·  {verdict}{extra}")
-            item.setData(Qt.ItemDataRole.UserRole, str(path))
-            self.list.addItem(item)
-
-    def play(self, item):
-        if item:
-            QDesktopServices.openUrl(QUrl.fromLocalFile(str(Path(item.data(Qt.ItemDataRole.UserRole)) / "master.mkv")))
-
-    def open_folder(self):
-        item = self.list.currentItem()
-        if item:
-            QDesktopServices.openUrl(QUrl.fromLocalFile(item.data(Qt.ItemDataRole.UserRole)))
-
-
 # ---------------------------------------------------------------- window
 
 class CrashNotifier(QObject):
@@ -1057,13 +998,30 @@ class MainWindow(QMainWindow):
         self.library = LibraryTab(self.record)
         self.record.saved.connect(lambda *_: self.library.refresh())  # listed while its check runs
         tabs.addTab(self.library, "Library")
+        self.edit = EditTab(lambda: self.record.root)
+        self.record.recorded.connect(lambda *_: self.edit.refresh())
+        tabs.addTab(self.edit, "Edit")
+        self.queue = QueueTab(self.record)
+        tabs.addTab(self.queue, "Queue")
         self.calibrate = CalibrateTab(self.settings, lambda: self.record.root)
         self.record.recorded.connect(lambda *_: self.calibrate.refresh_sources())
         self.calibrate.changed.connect(self.library.refresh)
         tabs.addTab(self.calibrate, "Calibrate")
         convert = QPushButton("Convert…")
+        convert.setToolTip("Make a viewing copy of the selected recording")
         convert.clicked.connect(lambda: self.open_in_convert(tabs))
-        self.library.layout().itemAt(1).layout().insertWidget(2, convert)
+        self.library.add_action(convert)
+        self.library.edit_requested.connect(lambda path: self.open_in_edit(tabs, path))
+        self.tabs = tabs
+        # Desktop notifications. Never sent from an offscreen (test) session; they never block the recorder.
+        try:
+            stored = json.loads(self.settings.value("notifications", "{}") or "{}")
+        except (TypeError, ValueError):
+            stored = {}
+        offscreen = QApplication.platformName() == "offscreen"
+        self.notifier = Notifier(NotificationSettings.from_dict(stored), [] if offscreen else default_backends())
+        self.record.recorded.connect(self.notify_recorded)
+        self.edit.signals.exported.connect(self.notify_exported)
         self.diagnostics = QToolButton()
         self.diagnostics.setText("Diagnostics")
         self.diagnostics.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
@@ -1129,6 +1087,26 @@ class MainWindow(QMainWindow):
         self.crash_dialog = box
         box.show()
 
+    def notify_recorded(self, folder, passed):
+        """A recording has finished and been checked: tell the person, who may be in another room."""
+        name = Path(folder).name
+        self.notifier.notify(Event.RECORDING_COMPLETED, tape=name)
+        self.notifier.notify(Event.VERIFICATION_COMPLETED if passed else Event.VERIFICATION_FAILED, tape=name)
+
+    def notify_exported(self, folder, results):
+        done = [result.name for result in results if result.ok]
+        if done:
+            self.notifier.notify(Event.CONVERSION_COMPLETED, tape=Path(folder).name,
+                                 detail="Exported and verified: " + ", ".join(done))
+
+    def open_in_edit(self, tabs, path):
+        if self.record.busy() and self.record.output and Path(path) == Path(self.record.output):
+            QMessageBox.information(self, "Recording in progress",
+                                    "This tape is still being recorded. Edit it once the recording has finished.")
+            return
+        tabs.setCurrentWidget(self.edit)
+        self.edit.open_session(Path(path))
+
     def open_in_convert(self, tabs):
         item = self.library.list.currentItem()
         if item:
@@ -1145,10 +1123,20 @@ class MainWindow(QMainWindow):
                                     "Stop the recording and wait for the file to be finished before closing.")
             event.ignore()
             return
+        if self.edit.busy() and QMessageBox.question(
+                self, "Export running", "Stop the export and close?") != QMessageBox.StandardButton.Yes:
+            event.ignore()
+            return
+        if self.edit.has_unsaved_edits() and QMessageBox.question(
+                self, "Unsaved edits", "Close without saving the edits? The recording itself is not affected."
+        ) != QMessageBox.StandardButton.Yes:
+            event.ignore()
+            return
         self.record.shutdown()
         self.convert.shutdown()
+        self.edit.shutdown()
+        self.library.shutdown()
         self.calibrate.shutdown()
-        self.library.archive.shutdown()  # A partly written backup file is removed; finished ones stay.
         event.accept()
 
 
