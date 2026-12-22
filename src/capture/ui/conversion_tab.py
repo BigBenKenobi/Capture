@@ -682,13 +682,15 @@ class ConvertTab(QWidget):
         self.profile_note.setText(PROFILES[recipe.profile].description)
         self.store.setValue("convert_recipe", recipe.to_json())
         self.warning.setText(" ".join(self.problems(recipe)))
-        notes = list(recipe.warnings())
+        notes = self.runner.capabilities.adapt(recipe)[1] + list(recipe.warnings())
         if recipe.deinterlace.method == "qtgmc" and not self.runner.qtgmc_available:
             notes.append(f"{self.runner.qtgmc_detail} {recipe.deinterlace.fallback.upper()} will be used instead.")
         self.note.setText(" ".join(notes))
         self.preview_timer.start()
 
     def problems(self, recipe: Recipe) -> list[str]:
+        """What stops these settings from running here, after any encoder stand-in."""
+        recipe, _ = self.runner.capabilities.adapt(recipe)
         return recipe.problems() + self.runner.capabilities.missing(recipe, self.runner.qtgmc_available)
 
     def apply_profile(self, *_) -> None:
@@ -866,6 +868,8 @@ class ConvertTab(QWidget):
         if issues:
             QMessageBox.warning(self, "Check settings", " ".join(issues))
             return None
+        # Queue what will really run, so the queue, the record and the history all name the true encoder.
+        recipe, _ = self.runner.capabilities.adapt(recipe)
         source = Path(source)
         try:
             probe = self.probe if self.source == source and self.probe else probe_source(source, self.runner.tools)
@@ -966,6 +970,8 @@ class ConvertTab(QWidget):
         size = job.output_bytes if job.state == DONE else job.estimated_bytes
         size_text = f" · {'' if job.state == DONE else 'about '}{size / 1e9:.2f} GB" if size else ""
         profile = PROFILES.get(job.recipe.get("profile", ""), PROFILES["custom"]).title
+        if job.recipe.get("video", {}).get("codec") == "libopenh264":
+            profile += ", OpenH264"
         return f"{job.name}  →  {Path(job.output).name}   [{profile}]   {detail}{size_text}"
 
     def refresh_queue(self) -> None:

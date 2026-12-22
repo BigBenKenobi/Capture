@@ -177,9 +177,28 @@ def audio_samples(settings, path, channel=0):
 # ------------------------------------------------------------------ profiles
 
 
+def test_openh264_stands_in_for_x264_and_quality_follows_the_setting(settings, master):
+    if "libopenh264" not in settings.capabilities.encoders:
+        pytest.skip("this FFmpeg has no OpenH264 encoder")
+    without_x264 = replace(settings.capabilities, encoders=settings.capabilities.encoders - {"libx264"})
+    recipe, notes = without_x264.adapt(recipe_for("viewing-h264", TFF))
+    assert recipe.video.codec == "libopenh264" and "OpenH264" in notes[0]
+    assert not recipe.problems() and not settings.capabilities.missing(recipe)
+    sizes = []
+    for quality in (recipe.video.quality, 34):
+        chosen = replace(recipe, video=replace(recipe.video, quality=quality))
+        output, record = convert(settings, master, chosen, f"openh264-{quality}")
+        assert record["validation"]["passed"] and record["recipe"]["video"]["codec"] == "libopenh264"
+        video = probe_json(output, settings.tools)["streams"][0]
+        assert (video["codec_name"], video["pix_fmt"], video["avg_frame_rate"]) == ("h264", "yuv420p", "50/1")
+        sizes.append(output.stat().st_size)
+    assert sizes[0] > sizes[1] * 1.5  # The quality number really drives the encoder.
+
+
 @pytest.mark.parametrize("profile", sorted(PROFILES))
 def test_every_export_profile_converts_validates_and_leaves_the_master_alone(settings, master, profile):
-    recipe = recipe_for(profile, TFF)
+    # Where x264 is missing (stock Fedora) the H.264 profiles run on OpenH264, as they do in the app.
+    recipe, _ = settings.capabilities.adapt(recipe_for(profile, TFF))
     missing = settings.capabilities.missing(recipe)
     if missing:
         pytest.skip("; ".join(missing))

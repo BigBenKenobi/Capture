@@ -3,6 +3,7 @@
 import json
 import shutil
 import subprocess
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -268,3 +269,24 @@ def test_previews_render_for_a_chosen_master(window, tmp_path):
     assert convert.after.picture is not None and convert.before.isHidden()
     convert.check_clipping()
     assert "No clipping detected" in convert.audio_note.text()
+
+
+def test_a_missing_x264_is_replaced_by_openh264_and_the_tab_says_so(window, tmp_path, monkeypatch):
+    convert = window.convert
+    encoders = (convert.runner.capabilities.encoders - {"libx264"}) | {"libopenh264"}
+    monkeypatch.setattr(convert.runner, "capabilities", replace(convert.runner.capabilities, encoders=encoders))
+    convert.set_source(make_master(tmp_path / "Tape-001", 1))
+    choose(convert, "viewing-h264")
+    assert convert.warning.text() == ""
+    assert "OpenH264" in convert.note.text() and "bigger" in convert.note.text()
+    # The profile shown stays the one chosen; the queued job names the encoder that will really run.
+    assert convert.profile.currentData() == "viewing-h264" and convert.recipe.video.codec == "libx264"
+    job = convert.add_current()
+    assert job.recipe["video"]["codec"] == "libopenh264" and job.recipe["profile"] == "viewing-h264"
+    assert "OpenH264" in convert.describe(job)
+    # H.265 has no stand-in: the reason and the way to get it are shown instead.
+    monkeypatch.setattr(
+        convert.runner, "capabilities", replace(convert.runner.capabilities, encoders=encoders - {"libx265"})
+    )
+    choose(convert, "viewing-h265")
+    assert "H.265" in convert.warning.text() and "RPM Fusion" in convert.warning.text()

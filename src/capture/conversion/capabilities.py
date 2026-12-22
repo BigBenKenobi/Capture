@@ -11,11 +11,18 @@ import os
 import re
 import shutil
 import subprocess
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from capture.conversion.recipe import AUDIO_ENCODERS, VIDEO_ENCODERS, Recipe
 
 MINIMUM_FFMPEG = (7, 1)
+# How far to move an x264 CRF to get an OpenH264 quantiser of at least the same quality.
+# Measured on noisy PAL test material; it errs towards quality, so files come out larger.
+OPENH264_QUALITY_OFFSET = 4
+FULL_FFMPEG_ADVICE = (
+    "Fedora's stock FFmpeg (ffmpeg-free) leaves it out. The full FFmpeg from RPM Fusion includes it: "
+    "enable the RPM Fusion free repository, then run 'sudo dnf swap ffmpeg-free ffmpeg --allowerasing'."
+)
 
 
 @dataclass(frozen=True)
@@ -55,11 +62,49 @@ class Capabilities:
         issues = []
         titles = {**VIDEO_ENCODERS, **AUDIO_ENCODERS}
         for encoder in sorted(recipe.required_encoders() - self.encoders):
-            issues.append(f"The installed FFmpeg has no {titles[encoder]['title']} encoder ({encoder}).")
+            issue = f"The installed FFmpeg has no {titles[encoder]['title']} encoder ({encoder})."
+            if encoder in ("libx264", "libx265"):
+                issue += " " + FULL_FFMPEG_ADVICE
+                others = [
+                    titles[name]["title"] for name in ("libx264", "libopenh264", "libsvtav1") if name in self.encoders
+                ]
+                if others:
+                    issue += " Or choose an encoder this FFmpeg has: " + ", ".join(others) + "."
+            issues.append(issue)
         if not recipe.problems():
             for name in sorted(recipe.required_filters(qtgmc_available) - self.filters):
                 issues.append(f"The installed FFmpeg has no '{name}' filter, which these settings need.")
         return issues
+
+    def adapt(self, recipe: Recipe) -> tuple[Recipe, list[str]]:
+        """Swap x264 for OpenH264 where x264 is missing and OpenH264 can do the same job.
+
+        Returns the recipe to run and plain-language notes on what changed.  Only a
+        progressive 8-bit 4:2:0 viewing copy is swapped: OpenH264 cannot encode
+        interlaced, 4:2:2 or 10-bit video, and there is no stand-in for H.265.
+        """
+        video = recipe.video
+        if (
+            self.error
+            or video.codec != "libx264"
+            or "libx264" in self.encoders
+            or "libopenh264" not in self.encoders
+            or recipe.category != "viewing"
+            or video.pix_fmt != "yuv420p"
+            or recipe.stays_interlaced()
+        ):
+            return recipe, []
+        low, high = VIDEO_ENCODERS["libopenh264"]["range"]
+        quality = min(high, max(low, video.quality + OPENH264_QUALITY_OFFSET))
+        swapped = replace(
+            recipe, video=replace(video, codec="libopenh264", quality=quality, speed="standard", level="")
+        )
+        note = (
+            "This FFmpeg has no x264, so the H.264 video is encoded with OpenH264 instead "
+            f"(quality {quality}). The file plays in the same places but is noticeably bigger for the same "
+            "quality. For x264: " + FULL_FFMPEG_ADVICE[FULL_FFMPEG_ADVICE.index("The full") :]
+        )
+        return swapped, [note]
 
     def usable_video_encoders(self) -> list[str]:
         return [name for name in VIDEO_ENCODERS if name == "copy" or name in self.encoders]
