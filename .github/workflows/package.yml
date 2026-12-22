@@ -28,6 +28,10 @@ jobs:
     container: quay.io/fedora/fedora:45
     timeout-minutes: 20
     steps:
+      - name: Do not let a stalled Fedora mirror hold the job
+        # A stalled mirror has held "dnf install" until the whole job timed out. Give up on a
+        # slow download quickly and move to the next mirror; this applies to every dnf call below.
+        run: printf 'timeout=20\nminrate=50k\nretries=5\nkeepcache=True\n' >> /etc/dnf/dnf.conf
       - name: Install build tools
         run: >
           dnf -y -q install git tar gzip rpm-build python3-devel python3-pip python3-setuptools
@@ -90,6 +94,10 @@ jobs:
       QT_QPA_PLATFORM: offscreen
       PYTHONDONTWRITEBYTECODE: "1"
     steps:
+      - name: Do not let a stalled Fedora mirror hold the job
+        # A stalled mirror has held "dnf install" until the whole job timed out. Give up on a
+        # slow download quickly and move to the next mirror; this applies to every dnf call below.
+        run: printf 'timeout=20\nminrate=50k\nretries=5\nkeepcache=True\n' >> /etc/dnf/dnf.conf
       - uses: actions/download-artifact@v4
         with:
           name: capture-rpm
@@ -110,7 +118,13 @@ jobs:
       - name: Clean install (dnf resolves every dependency from Fedora alone)
         run: |
           test ! -e /usr/bin/capture
-          dnf -y -q install ./rpm/capture-vhs-*.noarch.rpm
+          # Each attempt is capped; dnf keeps what it already fetched, so a retry is quick.
+          for attempt in 1 2 3 4; do
+            if timeout -k 15 420 dnf -y -q install ./rpm/capture-vhs-*.noarch.rpm; then break; fi
+            echo "::warning::Install attempt $attempt failed or stalled; trying again"
+            rpm -q capture-vhs >/dev/null 2>&1 && break
+            sleep $((attempt * 10))
+          done
           rpm -q capture-vhs ffmpeg-free python3-pyside6 python3-numpy v4l-utils alsa-utils
       - name: Record the licence of every dependency, from Fedora's package data
         run: |

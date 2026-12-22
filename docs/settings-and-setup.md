@@ -23,7 +23,7 @@ Guarantees (`capture.settings.store`, tested in `tests/unit/test_settings_store.
 | `folders` | Default capture folder, default backup folder |
 | `devices` | Default capture device, audio device, video input, video standard (PAL) |
 | `conversion` | Default conversion preset |
-| `verification` | Check after recording (automatic, ask, postpone), checksums after recording, re-check reminder |
+| `verification` | Check after recording (automatic, ask, postpone) |
 | `notifications` | Desktop notifications, sound, repeat interval, one switch per event |
 | `disk` | Warning and urgent thresholds in minutes of recording left, finishing reserve |
 | `background` | Jobs while idle, jobs while recording, processor load limit |
@@ -49,11 +49,22 @@ In the app, the **Settings** button (or Ctrl+,) opens the Settings window. Nothi
 until **Save**; **Restore this page**, **Restore all defaults…**, **Import…** and **Export…**
 are along the bottom.
 
-Connected so far: folders, notifications, the disk-space thresholds and "keep the display
-awake" (applied to each new recording), window size, position and tab, and the theme (at the
-next start). The
-other settings are stored and validated but do not yet change what the app does; they are
-listed in `docs/guide/known-limitations.md`.
+Every setting on the screen changes what the app does:
+
+- Folders, notifications, the disk-space thresholds and "keep the display awake" apply to
+  each new recording. The default backup folder is where the backup dialogs start.
+- The default device and audio device are used until a device is picked on the Record tab,
+  and the default calibration profile until one is chosen on the Calibrate tab. What is
+  picked there is remembered and wins. Defaults never change a recording that is running.
+- The background limits govern the checks that run after a recording. Conversions have
+  their own queue.
+- "Check a recording when it finishes": automatic queues the check at once, ask offers the
+  choice, postpone leaves the recording marked as not yet checked. A postponed check is
+  never skipped silently: the recording stays "not yet checked" until
+  **Diagnostics > Check recordings not yet checked** is used.
+- The default restoration preset is loaded into the Convert tab when the app starts.
+- Window size, position and tab are restored at start, and the theme applies at the next
+  start.
 
 ## First-run setup
 

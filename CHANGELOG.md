@@ -7,6 +7,16 @@ development plan (v0.2 engineering foundation, v0.3 reliable recording, and so o
 
 Work for v0.3 and later goes here.
 
+### Changed
+
+- Every setting now takes effect: background-check limits, default capture and audio device,
+  default video input, default backup folder, default restoration preset, default
+  calibration profile, and whether a finished recording is checked automatically, on
+  request, or later. A postponed check leaves the recording marked "not yet checked" and is
+  started from **Diagnostics > Check recordings not yet checked**.
+- Removed two settings that nothing acted on ("write checksums after recording" and the
+  re-check reminder). Checksums are always written.
+
 ## 0.2.0 (22 December 2026): engineering foundation
 
 ### Added

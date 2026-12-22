@@ -45,14 +45,11 @@ the tape, and back up.
 
 ## Features not finished
 
-- **Some settings are saved but not yet acted on.** Folders, notifications, the disk-space
-  thresholds, keeping the display awake, window size and position, and the theme are
-  connected. The background-work, default-device, default-preset, calibration-profile and
-  check-after-recording settings are stored but do not yet change what the app does.
-- **Checking runs straight after recording.** Moving long checks into the background, so the
-  next tape can start at once, is built but not connected.
-- **Continuing after a disconnection as a new part** of the same tape is not connected.
-- **No device picker.** Capture finds the USB-Live2 by itself.
+- **No reminder to re-check stored recordings yet.** Use **Check files** in the Library from
+  time to time. Archival checksums are always written; there is no setting to turn them off.
+- **Background checks, the device picker, the device test and continuing a tape as a new part**
+  are in the app but have only been tested with generated picture and sound, not yet on the
+  USB-Live2.
 - **No live audio monitoring** through the computer's speakers while recording. Watch the
   sound meters instead.
 - **Screen readers.** Controls are named for screen readers and everything can be reached

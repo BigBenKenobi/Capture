@@ -202,12 +202,14 @@ def _settings() -> list[Setting]:
         _words(
             "devices.video",
             "Default capture device",
-            "The video capture device, for example a /dev/v4l/by-id/ path. Leave empty to find the USB-Live2.",
+            "The video capture device, for example a /dev/v4l/by-id/ path. Used until you pick a device on the "
+            "Record tab. Leave empty to find the USB-Live2.",
         ),
         _words(
             "devices.audio",
             "Default audio device",
-            "The ALSA capture device, for example hw:CARD=Live2,DEV=0. Leave empty to find the USB-Live2.",
+            "The ALSA capture device, for example hw:CARD=Live2,DEV=0. Leave empty to use the sound card that "
+            "belongs to the capture device.",
         ),
         _whole(
             "devices.video_input",
@@ -228,7 +230,7 @@ def _settings() -> list[Setting]:
         _words(
             "conversion.default_preset",
             "Default conversion preset",
-            "The preset the Convert tab starts with. Leave empty for the recommended preset.",
+            "The name of a saved restoration preset the Convert tab starts with. Leave empty for none.",
         ),
         # 6.1 verification preferences
         _pick(
@@ -236,21 +238,8 @@ def _settings() -> list[Setting]:
             "automatic",
             VERIFY_MODES,
             "Check a recording when it finishes",
-            "automatic checks straight away, ask offers the choice, postpone leaves it marked as not yet checked.",
-        ),
-        _switch(
-            "verification.checksum_after_recording",
-            True,
-            "Write archival checksums when a recording finishes",
-        ),
-        _whole(
-            "verification.recheck_reminder_days",
-            180,
-            0,
-            3650,
-            "Remind me to re-check stored recordings",
-            "How long after the last check a stored recording is flagged for another. 0 turns the reminder off.",
-            unit="days",
+            "automatic checks straight away in the background, ask offers the choice each time, postpone "
+            "leaves the recording marked as not yet checked until you start the check from the Diagnostics menu.",
         ),
         # 6.1 notifications (the shape capture.notifications.NotificationSettings reads)
         _switch("notifications.desktop", True, "Show desktop notifications"),
@@ -299,7 +288,7 @@ def _settings() -> list[Setting]:
             1,
             16,
             "Background jobs at once when nothing is recording",
-            "Checks and conversions that may run side by side.",
+            "Background checks that may run side by side.",
         ),
         _whole(
             "background.max_jobs_recording",
@@ -307,7 +296,7 @@ def _settings() -> list[Setting]:
             0,
             16,
             "Background jobs at once while recording",
-            "0 pauses checking and converting for as long as a recording is running.",
+            "0 pauses background checks for as long as a recording is running.",
         ),
         _decimal(
             "background.load_per_cpu_limit",
@@ -321,7 +310,7 @@ def _settings() -> list[Setting]:
         _words(
             "calibration.default_profile",
             "Default calibration profile",
-            "The device calibration profile applied to new recordings. Leave empty for none.",
+            "The name of the device profile to use until you choose one on the Calibrate tab. Leave empty for none.",
         ),
         # 6.1 appearance
         _pick(

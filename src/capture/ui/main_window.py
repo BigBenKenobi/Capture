@@ -468,6 +468,7 @@ class RecordTab(QWidget):
         self.test_device.setToolTip("Read from the device for three seconds without recording anything, "
                                     "to check that picture and sound arrive.")
         self.test_device.clicked.connect(self.run_device_test)
+        self.default_device = self.default_audio = ""  # filled from Settings by app_settings
         self.display_awake = QCheckBox("Keep the screen on while recording")
         self.display_awake.setToolTip("The computer is always kept from sleeping during a recording. "
                                       "Tick this to stop the screen blanking and locking as well.")
@@ -664,6 +665,9 @@ class RecordTab(QWidget):
         self.devices = capture_devices()
         remembered = self.settings.value("device_id", None)
         chosen = choose_device(self.devices, remembered)
+        if not remembered and self.default_device:  # the default from Settings, until one is picked here
+            wanted = os.path.realpath(self.default_device)
+            chosen = next((item for item in self.devices if os.path.realpath(item.video) == wanted), chosen)
         self.device.blockSignals(True)
         self.device.clear()
         for item in self.devices:
@@ -675,11 +679,11 @@ class RecordTab(QWidget):
         legacy = find_devices()  # The USB-Live2 lookup proven on the hardware; kept as the first answer for it.
         if legacy[0] and (not chosen or os.path.realpath(chosen.video) == os.path.realpath(legacy[0])):
             self.device_row.setVisible(not self.synthetic)
-            return legacy
+            return legacy[0], self.default_audio or legacy[1]
         self.device_row.setVisible(bool(chosen) and not self.synthetic)
         if not chosen:
             return legacy
-        return chosen.video, chosen.audio
+        return chosen.video, self.default_audio or chosen.audio
 
     def device_chosen(self, index):
         self.settings.setValue("device_id", self.device.itemData(index))
@@ -910,6 +914,24 @@ class RecordTab(QWidget):
         self.alerts.setText("<br>".join(lines))
         self.alerts.setVisible(bool(lines))
 
+    # -- when to check a finished recording (Settings, "Check a recording when it finishes")
+    def check_mode(self):
+        mode = app_settings.value(self, "verification.after_recording", "automatic")
+        return mode if mode in ("automatic", "ask", "postpone") else "automatic"
+
+    def check_now(self):
+        """Whether the recording just saved is checked straight away. Postponing never skips the check:
+        the recording stays marked as not yet checked until the check has run."""
+        mode = self.check_mode()
+        if mode != "ask":
+            return mode == "automatic"
+        answer = QMessageBox.question(
+            self, "Check this recording now?",
+            "The recording is saved. Check the master now, in the background?\n\n"
+            "If you choose No it stays marked as not yet checked until you start the check from Diagnostics.",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No, QMessageBox.StandardButton.Yes)
+        return answer == QMessageBox.StandardButton.Yes
+
     # -- interrupted recordings
     def find_interrupted(self):
         """Look for recordings in the capture folder that were cut off (crash, power loss, unplugged disk)."""
@@ -919,7 +941,7 @@ class RecordTab(QWidget):
         self.interrupted = [finding for finding in findings
                             if finding.status == "interrupted" and finding.needs_recovery]
         for finding in findings:  # Finished recordings whose check never completed are checked now.
-            if finding.status == "verification_pending":
+            if finding.status == "verification_pending" and self.check_mode() == "automatic":
                 self.checks.add(finding.path)
         count = len(self.interrupted)
         self.recover_button.setVisible(bool(count))
@@ -991,18 +1013,22 @@ class RecordTab(QWidget):
         exists = bool(self.output and self.output.exists())
         if exists and "automatic_checks" not in report and (self.output / "report.json").is_file():
             # Saved; the check runs in the background so the next tape can start now.
+            check_now = self.check_now()
             text = ("<b style='color:#66bb6a'>✔ Saved.</b> The master is being checked in the background. "
-                    "You can start the next tape now.")
+                    "You can start the next tape now." if check_now else
+                    "<b style='color:#66bb6a'>✔ Saved.</b> <b>Not yet checked.</b> Start the check when you are "
+                    "ready with Diagnostics, \"Check recordings not yet checked\".")
             if self.tape_info.get("synthetic"):
                 text += " Test signal, not a tape."
             self.result.setText(text + self.outcome_notes(report))
             self.last_report = report
             self.open_folder.setVisible(True)
             self.copy_details.setVisible(False)
-            log.info("Recording saved, check queued: %s", self.output)
+            log.info("Recording saved, check %s: %s", "queued" if check_now else "postponed", self.output)
             lifecycle.write_tape(self.output, dict(
                 self.tape_info, finished=datetime.now().isoformat(timespec="seconds"), checks="pending"))
-            self.checks.add(self.output)
+            if check_now:
+                self.checks.add(self.output)
             self.continue_button.setVisible(load_session(self.output).state.recording is RecordingState.INTERRUPTED)
             self.saved.emit(str(self.output))
         else:

@@ -1302,6 +1302,10 @@ class CalibrateTab(QWidget):
 
     def device_profile(self):
         name = self.settings.value("calibration/device_profile", "") if self.settings is not None else ""
+        if not name:  # nothing chosen here yet: the default named in Settings, if any
+            from . import app_settings
+
+            name = app_settings.value(self, "calibration.default_profile", "")
         return self.profiles.store.get(name) if name else None
 
     def refresh_sources(self):
