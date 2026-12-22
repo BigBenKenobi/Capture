@@ -7,6 +7,16 @@ development plan (v0.2 engineering foundation, v0.3 reliable recording, and so o
 
 Work for v0.3 and later goes here.
 
+### Documentation
+
+- The README is now a short introduction. The recorder's test evidence and hardware checklist
+  moved, unchanged, to `docs/hardware-verification.md`, without links to files on one computer.
+- The guides no longer point to a release that does not exist, say that a check can run while
+  the next tape records, and list the USB-Live2 checks that passed on 22 December.
+- `docs/architecture.md` describes the packages that exist now.
+- Removed an unused empty package (`capture.devices`), a duplicate icon and two out-of-date
+  screenshots.
+
 ### Fixed
 
 - A recording whose master was finished but never checked is now checked: Capture closed or

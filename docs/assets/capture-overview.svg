@@ -28,7 +28,7 @@
   <g transform="translate(659 233)">
     <rect width="286" height="38" rx="8" fill="#1b293b"/>
     <rect x="118" width="168" height="38" rx="8" fill="#ff9178" fill-opacity=".15"/>
-    <g font-size="16" text-anchor="middle"><text x="59" y="25" fill="#d3dce9">Hardware</text><text x="202" y="25" fill="#ff9178" font-weight="bold">Pending</text></g>
+    <g font-size="16" text-anchor="middle"><text x="59" y="25" fill="#d3dce9">Real tapes</text><text x="202" y="25" fill="#ff9178" font-weight="bold">Pending</text></g>
   </g>
 </g>
 </svg>
