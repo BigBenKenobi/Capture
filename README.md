@@ -46,9 +46,13 @@ There is no packaged release yet, so run Capture from a copy of this repository:
 sudo dnf install git python3-pip python3-pyside6 python3-numpy ffmpeg-free v4l-utils alsa-utils
 git clone https://github.com/BigBenKenobi/Capture.git
 cd Capture
-pip install -e .
+python3 -m venv --system-site-packages .venv
+source .venv/bin/activate
+python -m pip install -e .
 capture
 ```
+
+The virtual environment uses Fedora’s PySide6 and NumPy packages. In a new terminal, run `source .venv/bin/activate` from the Capture directory before starting `capture` or running the development checks.
 
 If you already have RPM Fusion's `ffmpeg`, leave `ffmpeg-free` out of the first command.
 
@@ -74,7 +78,7 @@ Next, read [your first recording](docs/guide/first-recording.md). To install Cap
 ## Development
 
 ```sh
-pip install -e ".[dev]"
+python -m pip install -e ".[dev]"
 python3 -m pytest
 ruff check . && ruff format --check . && mypy
 ```
