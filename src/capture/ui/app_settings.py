@@ -9,6 +9,7 @@ from __future__ import annotations
 import base64
 import logging
 from pathlib import Path
+from typing import Any
 
 from PySide6.QtCore import QByteArray, Qt, QTimer
 from PySide6.QtGui import QKeySequence, QShortcut
@@ -59,10 +60,11 @@ def install(window, store: SettingsStore | None = None) -> SettingsStore:
             existing.show()
             existing.menu().addSeparator()
             existing.menu().addAction("Check this computer…", lambda: open_setup(window))
+            existing.menu().addAction("Check recordings not yet checked", lambda: check_pending(window))
         tabs.setCornerWidget(corner, Qt.Corner.TopRightCorner)
 
     polish.apply(window)
-    apply_notifications(window)
+    apply_all(window)
 
     if store.get("window.remember"):
         geometry = store.get("window.geometry")
@@ -92,6 +94,82 @@ def recording_settings(window) -> dict:
     except Exception as error:  # a settings problem must never stop a recording from starting
         log.warning("Recording settings could not be applied, using defaults: %s", error)
         return {}
+
+
+def value(widget, key: str, default: Any = None) -> Any:
+    """One setting, read from the window ``widget`` sits in; ``default`` when there is no store."""
+    try:
+        store = getattr(widget.window(), "store", None)
+        return default if store is None else store.get(key)
+    except Exception as error:  # a settings problem must never get in the way of the feature asking
+        log.warning("Setting %s could not be read: %s", key, error)
+        return default
+
+
+def apply_all(window) -> None:
+    """Hand every stored choice to the part of the app that acts on it."""
+    for step in (apply_notifications, apply_background, apply_defaults):
+        try:
+            step(window)
+        except Exception:  # one unreadable setting must not stop the others, or the window
+            log.exception("%s failed", step.__name__)
+
+
+def apply_background(window) -> None:
+    """Background-check limits: how many at once, and when to pause while recording."""
+    checks = getattr(getattr(window, "record", None), "checks", None)
+    if checks is None:
+        return
+    from ..reliability.workload import WorkloadPolicy
+
+    checks.governor.policy = WorkloadPolicy(**window.store.workload_policy())
+
+
+def apply_defaults(window) -> None:
+    """Default device, input, backup folder and restoration preset.
+
+    A default never overrides what the person has since picked in the window itself: the
+    device and profile they chose there are remembered separately and win.
+    """
+    store: SettingsStore = window.store
+    record = getattr(window, "record", None)
+    if record is not None:
+        wanted = (store.get("devices.video"), store.get("devices.audio"), store.get("devices.video_input"))
+        if wanted != getattr(window, "_devices_applied", None):
+            previous = (record.default_device, record.default_audio)
+            record.default_device, record.default_audio = wanted[:2]
+            index = record.input.findData(wanted[2])
+            if not record.busy():  # never touch the device while it is recording
+                if index >= 0 and index != record.input.currentIndex():
+                    record.input.setCurrentIndex(index)  # restarts the preview itself
+                elif previous != wanted[:2]:
+                    record.restart_idle()
+            window._devices_applied = wanted
+    backup = store.get("folders.backup")
+    if backup and hasattr(window, "settings") and backup != getattr(window, "_backup_applied", None):
+        window.settings.setValue("backup_root", str(store.backup_folder()))
+        window._backup_applied = backup
+    convert = getattr(window, "convert", None)
+    preset = store.get("conversion.default_preset")
+    if convert is not None and preset and preset != getattr(window, "_preset_applied", None):
+        index = convert.preset.findData(preset)
+        if index >= 0:
+            convert.preset.setCurrentIndex(index)
+            convert.apply_preset()
+        else:
+            log.info("The default restoration preset %r is not among the saved presets.", preset)
+        window._preset_applied = preset
+
+
+def check_pending(window) -> int:
+    """Queue the check for every finished recording that has not been checked yet."""
+    record = window.record
+    from ..recovery import scan_library
+
+    waiting = [finding for finding in scan_library(record.root) if finding.status == "verification_pending"]
+    for finding in waiting:
+        record.checks.add(finding.path)
+    return len(waiting)
 
 
 def apply_notifications(window) -> None:
@@ -153,7 +231,7 @@ def open_settings(window) -> bool:
     if not _use_folder(window, store.capture_folder()):
         log.info("The new capture folder takes effect when the current recording has finished.")
         QTimer.singleShot(5000, lambda: _retry_folder(window))
-    apply_notifications(window)
+    apply_all(window)
     log.info("Settings saved")
     return True
 

@@ -45,10 +45,8 @@ the tape, and back up.
 
 ## Features not finished
 
-- **Some settings are saved but not yet acted on.** Folders, notifications, the disk-space
-  thresholds, keeping the display awake, window size and position, and the theme are
-  connected. The background-work, default-device, default-preset, calibration-profile and
-  check-after-recording settings are stored but do not yet change what the app does.
+- **No reminder to re-check stored recordings yet.** Use **Check files** in the Library from
+  time to time. Archival checksums are always written; there is no setting to turn them off.
 - **Checking runs straight after recording.** Moving long checks into the background, so the
   next tape can start at once, is built but not connected.
 - **Continuing after a disconnection as a new part** of the same tape is not connected.
