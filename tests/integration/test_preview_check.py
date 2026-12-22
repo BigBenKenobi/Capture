@@ -14,7 +14,7 @@ import time
 import unittest
 from unittest.mock import patch
 
-from examples import preview_check as check
+from capture.engine import preview_check as check
 
 
 HAS_FFMPEG = bool(shutil.which("ffmpeg") and shutil.which("ffprobe"))

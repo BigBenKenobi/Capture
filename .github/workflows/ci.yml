@@ -1,0 +1,99 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  # One place to move the build environment. Fedora 45 matches the capture workstation
+  # (FFmpeg 9.0.x as ffmpeg-free, PySide6 6.12 as python3-pyside6).
+  QT_QPA_PLATFORM: offscreen
+  PYTHONDONTWRITEBYTECODE: "1"
+
+jobs:
+  lint:
+    name: Lint, format and types
+    runs-on: ubuntu-latest
+    container: quay.io/fedora/fedora:45
+    steps:
+      - name: Install tools
+        run: dnf -y -q install git tar python3 python3-pip ruff python3-mypy
+      - uses: actions/checkout@v4
+      - name: Lint (ruff check)
+        run: ruff check --output-format=github .
+      - name: Formatting (ruff format --check)
+        run: ruff format --check --diff .
+      - name: Types (mypy, incremental module list in pyproject.toml)
+        run: mypy
+
+  test:
+    name: Tests on Fedora (cloud; hardware tests pending)
+    runs-on: ubuntu-latest
+    container: quay.io/fedora/fedora:45
+    timeout-minutes: 30
+    steps:
+      - name: Install system packages
+        run: >
+          dnf -y -q install git tar coreutils procps-ng
+          ffmpeg-free python3 python3-pip python3-pytest python3-pyside6
+          v4l-utils alsa-utils dejavu-sans-fonts
+      - uses: actions/checkout@v4
+      - name: Record the build environment
+        run: |
+          mkdir -p ci-artifacts
+          {
+            cat /etc/fedora-release
+            python3 --version
+            rpm -q ffmpeg-free python3-pyside6 python3-pytest v4l-utils alsa-utils coreutils
+            ffmpeg -hide_banner -version
+            ffprobe -hide_banner -version
+          } | tee ci-artifacts/environment.txt
+      - name: Install Capture
+        run: |
+          python3 -m pip install --no-deps --no-build-isolation -e . \
+            || python3 -m pip install --no-deps -e .
+          capture --version
+      - name: Validate the FFmpeg feature set
+        run: capture check-ffmpeg
+      - name: Run the test suite (unit, integration and offscreen GUI)
+        run: >
+          python3 -m pytest -v --durations=15
+          --junitxml=ci-artifacts/junit.xml
+          --basetemp=ci-artifacts/pytest-tmp
+          2>&1 | tee ci-artifacts/pytest.log; exit ${PIPESTATUS[0]}
+        shell: bash
+      - name: Synthetic preview verification (offscreen Qt)
+        run: capture preview-check 2>&1 | tee ci-artifacts/preview-check.log; exit ${PIPESTATUS[0]}
+        shell: bash
+      - name: Existing launch methods still work
+        run: |
+          python3 -B examples/hardware_capture.py --help > /dev/null
+          python3 -m capture --version
+      - name: Keep logs and diagnostics when something fails
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ci-diagnostics-${{ github.run_id }}
+          path: ci-artifacts/
+          retention-days: 14
+          if-no-files-found: warn
+      - name: Keep the test report
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-report-${{ github.run_id }}
+          path: |
+            ci-artifacts/environment.txt
+            ci-artifacts/junit.xml
+            ci-artifacts/pytest.log
+            ci-artifacts/preview-check.log
+          retention-days: 14

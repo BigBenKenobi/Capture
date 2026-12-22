@@ -1,0 +1,56 @@
+"""The ``capture`` launch command.
+
+``capture``                 opens the desktop app.
+``capture --version``       prints the application version.
+``capture record ...``      runs the command-line recorder (``capture record --help``).
+``capture preview-check``   runs the synthetic live-preview verification.
+``capture check-ffmpeg``    checks that FFmpeg and ffprobe have every required feature.
+"""
+
+import subprocess
+import sys
+
+from . import __version__
+
+USAGE = __doc__.split("\n\n", 1)[1]
+
+
+def main(argv=None):
+    argv = list(sys.argv[1:] if argv is None else argv)
+    if argv[:1] in (["--version"], ["-V"]):
+        print(f"capture {__version__}")
+        return 0
+    if argv[:1] in (["--help"], ["-h"]):
+        print(USAGE)
+        return 0
+    try:
+        if argv[:1] == ["record"]:
+            from .engine import hardware_capture
+
+            return hardware_capture.main(argv[1:])
+        if argv[:1] == ["preview-check"]:
+            from .engine import preview_check
+
+            preview_check.main()
+            return 0
+        if argv[:1] == ["check-ffmpeg"]:
+            from .engine import preview_check
+
+            # Feature checks, not a version number: -readrate_catchup alone implies FFmpeg 7.1+.
+            preview_check.check_capabilities(hardware="--hardware" in argv, analysis=True)
+            print("FFmpeg and ffprobe provide every required capability.")
+            return 0
+        try:
+            from .ui import main_window
+        except ImportError as error:
+            raise RuntimeError(
+                f"The Capture window needs PySide6 ({error}). On Fedora: sudo dnf install python3-pyside6"
+            ) from error
+        return main_window.main()
+    except (RuntimeError, OSError, subprocess.SubprocessError) as error:
+        print(error, file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())
