@@ -82,6 +82,12 @@ def _escape_metadata(text: str) -> str:
     return text.replace("\n", "\\\n")
 
 
+def _first_field(field_order: str) -> str:
+    """Which field is shown first.  FFmpeg versions differ in whether they label interleaved
+    top-first video "tt" or "tb" (and "bb" or "bt"); the display order is what must not change."""
+    return {"tt": "top", "tb": "top", "bb": "bottom", "bt": "bottom"}.get(field_order, field_order)
+
+
 def _audio_codec(info: MasterInfo) -> str:
     return info.audio_codec if info.audio_codec in _RAW_AUDIO else "pcm_s16le"
 
@@ -373,7 +379,8 @@ def verify_export(
         "width": exported.width == info.width,
         "height": exported.height == info.height,
         "pixel_format": exported.pix_fmt == info.pix_fmt,
-        "field_order": exported.field_order == info.field_order or info.field_order == "unknown",
+        "field_order": _first_field(exported.field_order) == _first_field(info.field_order)
+        or info.field_order == "unknown",
         "sample_aspect_ratio": exported.sample_aspect_ratio == info.sample_aspect_ratio or not info.sample_aspect_ratio,
         "sample_rate": exported.sample_rate == info.sample_rate,
         "channels": exported.channels == info.channels,

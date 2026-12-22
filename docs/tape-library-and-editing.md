@@ -70,7 +70,7 @@ reason reported:
 2. The exported sound is byte-for-byte the master's samples for the span,
    sliced out independently in Python from a different seek point.
 3. Sound starts where it did in the master relative to the first frame.
-4. Size, pixel format, field order, aspect ratio, sample rate and channels
+4. Size, pixel format, which field is shown first, aspect ratio, sample rate and channels
    are unchanged.
 5. The export decodes end to end with CRC checking.
 6. The master's size and modification time are unchanged.

@@ -107,7 +107,8 @@ def test_single_programme_is_frame_and_sample_exact(clean):
     assert result.checks["video_frames_match"] and result.checks["audio_matches"] and result.checks["audio_aligned"]
     assert all(result.checks["format_preserved"].values()), result.checks["format_preserved"]
     exported = probe_master(result.output)
-    assert (exported.video_codec, exported.audio_codec, exported.field_order) == ("ffv1", "pcm_s16le", "tt")
+    assert (exported.video_codec, exported.audio_codec) == ("ffv1", "pcm_s16le")
+    assert exported.field_order in ("tt", "tb"), "still top field first, as in the master"
     assert exported.video_start_us == 0
     assert seen and seen[-1] == 1.0
     sidecar = json.loads(result.sidecar.read_text())
