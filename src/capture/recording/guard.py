@@ -169,6 +169,8 @@ class RecordingGuard:
 
     def audio(self, samples):
         try:
+            if len(samples) < 4:  # An empty block (seen at shutdown) says nothing about the level.
+                return
             left, right = analyse_audio(samples)
             self.signal.audio_levels(self._now(), left, right)
             self.health.levels(left, right)

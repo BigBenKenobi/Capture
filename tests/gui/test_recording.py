@@ -7,6 +7,7 @@ the capture hardware.
 
 import json
 import shutil
+import sys
 
 import pytest
 from PySide6.QtWidgets import QMessageBox
@@ -14,7 +15,7 @@ from PySide6.QtWidgets import QMessageBox
 from capture.engine import preview_check
 from capture.metadata.session import load_session
 from capture.metadata.states import IntegrityState, RecordingState
-from capture.ui import main_window
+from capture.ui import background_checks
 
 
 def engine_ready():
@@ -48,7 +49,10 @@ def start_recording(window, wait_until, name="Test tape", seconds=0):
 
 
 def wait_for_result(record, wait_until, timeout=90):
-    wait_until(lambda: record.state == "idle" and record.recorder is None, timeout, "recording and checks to finish")
+    """Wait for the file to be finished and for its background check to reach an end."""
+    wait_until(lambda: record.state == "idle" and record.recorder is None, timeout, "the recording to finish")
+    wait_until(lambda: not record.checks.unfinished(), timeout, "the background check to finish")
+    wait_until(lambda: "being checked" not in record.result.text(), 10, "the check result to be shown")
 
 
 def test_test_signal_can_be_selected_and_shows_it_is_not_a_tape(make_window, wait_until, settings):
@@ -126,11 +130,17 @@ def test_start_then_stop_saves_a_verified_master(make_window, wait_until):
     wait_until(lambda: record.stats["size"].text() not in ("", "—"), 20, "the master size to be shown")
     record.button.click()  # Stop
     assert record.state == "stopping" and not record.button.isEnabled()
-    phases = []
-    record.bridge.phase.connect(phases.append)
+    wait_until(lambda: record.state == "idle" and record.recorder is None, 60, "the file to be finished")
+    # The check runs after the stop, as a background job: the window is free for the next tape.
+    assert "being checked in the background" in record.result.text(), record.result.text()
+    assert record.button.isEnabled() and record.button.text().endswith("Record")
+    assert recorded == []  # not announced as checked before it is
+    assert window.library.list.count() == 1  # but already listed
     wait_for_result(record, wait_until)
 
-    assert "checking" in phases  # post-capture verification ran after the stop
+    history = [entry["to"] for entry in load_session(record.output).state.history]
+    assert history[-2:] == ["checking", "passed"]  # post-capture verification ran after the stop
+    assert record.checks_label.isHidden()
     assert "Saved and checked" in record.result.text(), record.result.text()
     assert "Test signal, not a tape" in record.result.text()
     session = load_session(record.output)
@@ -203,10 +213,19 @@ def test_closing_the_window_while_recording_is_refused_and_the_recording_continu
 
 @needs_engine
 def test_failed_checks_are_reported_with_reasons_and_technical_details(make_window, wait_until, monkeypatch):
-    def broken_validation(root):
-        raise RuntimeError("Decoded master differs from the input audit (simulated).")
-
-    monkeypatch.setattr(main_window.hardware, "validate_master", broken_validation)
+    # The check is a separate process, so the simulated failure is injected into that process.
+    script = (
+        "import sys\n"
+        "from capture.engine import hardware_capture\n"
+        "from capture.verification.__main__ import main\n"
+        "def broken_validation(root):\n"
+        "    raise RuntimeError('Decoded master differs from the input audit (simulated).')\n"
+        "hardware_capture.validate_master = broken_validation\n"
+        "sys.exit(main(sys.argv[1:]))\n"
+    )
+    monkeypatch.setattr(
+        background_checks, "verification_command", lambda folder: [sys.executable, "-c", script, str(folder)]
+    )
     window = make_window("synthetic")
     recorded = []
     window.record.recorded.connect(lambda folder, passed: recorded.append(passed))
@@ -223,3 +242,31 @@ def test_failed_checks_are_reported_with_reasons_and_technical_details(make_wind
     assert session.has_master  # a failed check never removes the master
     assert "Checks failed" in window.library.list.item(0).text()
     assert "Decoded master differs" in record.technical_details()
+
+
+@needs_engine
+def test_next_tape_can_be_recorded_while_the_last_one_is_being_checked(make_window, wait_until):
+    """Load test: a recording with a background check beside it. Both must come out clean."""
+    window = make_window("synthetic")
+    results = {}
+    window.record.recorded.connect(lambda folder, passed: results.update({folder: passed}))
+    record = start_recording(window, wait_until, "Tape one", seconds=6)
+    wait_until(lambda: record.state == "idle" and record.recorder is None, 60, "tape one to be saved")
+    first = record.output
+    assert load_session(first).state.integrity is not IntegrityState.PASSED  # not claimed before it is checked
+
+    record = start_recording(window, wait_until, "Tape two", seconds=8)  # straight away
+    second = record.output
+    assert second != first
+    wait_for_result(record, wait_until, 180)
+    wait_until(lambda: len(results) == 2, 30, "both results")
+
+    assert results == {str(first): True, str(second): True}
+    for folder in (first, second):
+        session = load_session(folder)
+        assert (session.state.recording, session.state.integrity) == (RecordingState.COMPLETE, IntegrityState.PASSED)
+        assert json.loads((folder / "tape.json").read_text())["checks"] == "pass"
+    reliability = load_session(second).report["reliability"]
+    assert (reliability["health"]["missing_frames"], reliability["proven_events"]) == (0, 0)
+    assert "Saved and checked" in record.result.text()  # the result area belongs to the newest tape
+    assert window.library.list.count() == 2
