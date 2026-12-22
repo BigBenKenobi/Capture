@@ -1,0 +1,100 @@
+"""Which external tools are present and what the installed FFmpeg can do.
+
+Conversion never assumes an encoder or filter exists.  The capabilities are
+read from FFmpeg itself, and a recipe that needs something missing is reported
+in plain language before any work starts.
+"""
+
+from __future__ import annotations
+
+import os
+import re
+import shutil
+import subprocess
+from dataclasses import dataclass, field
+
+from capture.conversion.recipe import AUDIO_ENCODERS, VIDEO_ENCODERS, Recipe
+
+MINIMUM_FFMPEG = (7, 1)
+
+
+@dataclass(frozen=True)
+class Tools:
+    """Paths of the external programs.  Environment variables override the defaults."""
+
+    ffmpeg: str = "ffmpeg"
+    ffprobe: str = "ffprobe"
+    vspipe: str = "vspipe"
+
+    @classmethod
+    def from_environment(cls) -> Tools:
+        return cls(
+            os.environ.get("CAPTURE_FFMPEG", "ffmpeg"),
+            os.environ.get("CAPTURE_FFPROBE", "ffprobe"),
+            os.environ.get("CAPTURE_VSPIPE", "vspipe"),
+        )
+
+
+@dataclass(frozen=True)
+class Capabilities:
+    version_text: str = ""
+    version: tuple[int, ...] = ()
+    configuration: str = ""
+    encoders: frozenset[str] = field(default_factory=frozenset)
+    filters: frozenset[str] = field(default_factory=frozenset)
+    error: str = ""
+
+    @property
+    def available(self) -> bool:
+        return not self.error
+
+    def missing(self, recipe: Recipe, qtgmc_available: bool = False) -> list[str]:
+        """What this recipe needs that the installed FFmpeg lacks."""
+        if self.error:
+            return [self.error]
+        issues = []
+        titles = {**VIDEO_ENCODERS, **AUDIO_ENCODERS}
+        for encoder in sorted(recipe.required_encoders() - self.encoders):
+            issues.append(f"The installed FFmpeg has no {titles[encoder]['title']} encoder ({encoder}).")
+        if not recipe.problems():
+            for name in sorted(recipe.required_filters(qtgmc_available) - self.filters):
+                issues.append(f"The installed FFmpeg has no '{name}' filter, which these settings need.")
+        return issues
+
+    def usable_video_encoders(self) -> list[str]:
+        return [name for name in VIDEO_ENCODERS if name == "copy" or name in self.encoders]
+
+
+def parse_version(text: str) -> tuple[int, ...]:
+    match = re.search(r"ffmpeg version \D*(\d+(?:\.\d+)*)", text)
+    return tuple(int(part) for part in match.group(1).split(".")) if match else ()
+
+
+def _run(command: list[str]) -> str:
+    return subprocess.run(command, capture_output=True, text=True, timeout=30, check=True).stdout
+
+
+def detect(tools: Tools | None = None) -> Capabilities:
+    """Ask FFmpeg what it supports.  Never raises: problems are returned in ``error``."""
+    tools = tools or Tools.from_environment()
+    if not shutil.which(tools.ffmpeg):
+        return Capabilities(error=f"FFmpeg was not found ({tools.ffmpeg}). Install FFmpeg to convert recordings.")
+    if not shutil.which(tools.ffprobe):
+        return Capabilities(error=f"ffprobe was not found ({tools.ffprobe}). It is installed with FFmpeg.")
+    try:
+        version_text = _run([tools.ffmpeg, "-hide_banner", "-version"])
+        encoders = _run([tools.ffmpeg, "-hide_banner", "-encoders"])
+        filters = _run([tools.ffmpeg, "-hide_banner", "-filters"])
+    except (OSError, subprocess.SubprocessError) as error:
+        return Capabilities(error=f"FFmpeg could not be run: {error}")
+    lines = version_text.splitlines()
+    configuration = next((line for line in lines if line.startswith("configuration:")), "")
+    encoder_names = frozenset(re.findall(r"^\s[VAS][A-Z.]{5}\s+(\S+)", encoders, flags=re.M))
+    filter_names = frozenset(re.findall(r"^\s[T.][S.][C.]?\s+(\S+)\s+\S+->\S+", filters, flags=re.M))
+    return Capabilities(
+        version_text=lines[0] if lines else "",
+        version=parse_version(version_text),
+        configuration=configuration,
+        encoders=encoder_names,
+        filters=filter_names,
+    )
