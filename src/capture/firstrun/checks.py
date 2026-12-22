@@ -233,19 +233,27 @@ def check_conversion_encoders(env: Environment) -> CheckResult:
     absent = [f"{name} ({purpose})" for name, purpose in (*VIEWING_ENCODERS, *AUDIO_ENCODERS) if name not in encoders]
     data = {"video": video, "audio": audio, "missing_filters": missing_filters}
     details = "Not available: " + (", ".join(absent + missing_filters) or "nothing")
+    swap = (
+        "Fedora's own FFmpeg (ffmpeg-free) leaves out the H.264 and H.265 encoders. To make copies that "
+        "televisions and phones play, enable RPM Fusion and run:  sudo dnf swap ffmpeg-free ffmpeg --allowerasing"
+    )
     software = [name for name in video if name != "hevc_nvenc"]
+    compatible = [name for name in software if name in ("libx264", "libx265")]
     if not software or not audio or missing_filters:
+        summary = (
+            "Recording works, but this FFmpeg cannot make H.264, H.265 or AV1 viewing copies."
+            if not software
+            else "Recording works, but some conversion features are missing from this FFmpeg."
+        )
+        return CheckResult("encoders", title, WARNING, summary, action=swap, details=details, data=data)
+    if not compatible:
         return CheckResult(
             "encoders",
             title,
             WARNING,
-            "Recording works, but this FFmpeg cannot make H.264, H.265 or AV1 viewing copies."
-            if not software
-            else "Recording works, but some conversion features are missing from this FFmpeg.",
-            action=(
-                "Fedora's ffmpeg-free leaves out some encoders. To convert recordings for televisions and "
-                "phones, enable RPM Fusion and run:  sudo dnf swap ffmpeg-free ffmpeg --allowerasing"
-            ),
+            "Recording works, and AV1 viewing copies can be made, but not H.264 or H.265, which most "
+            "televisions and older devices need. The Convert tab's recommended H.265 preset is unavailable.",
+            action=swap,
             details=details,
             data=data,
         )

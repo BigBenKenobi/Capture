@@ -39,6 +39,8 @@ from ..metadata.session import load_session
 from ..metadata.states import IntegrityState, RecordingState
 from ..recording import lifecycle, preservation
 from ..settings.paths import default_capture_root
+from ..settings.store import SettingsStore
+from . import app_settings
 from .archive_actions import ArchiveActions
 from .convert_tab import ConvertTab
 
@@ -799,7 +801,7 @@ class CrashNotifier(QObject):
 
 
 class MainWindow(QMainWindow):
-    def __init__(self, settings=None):
+    def __init__(self, settings=None, store=None):
         super().__init__()
         self.setWindowTitle("Capture")
         self.setWindowIcon(QIcon(str(RESOURCES / "capture.svg")))
@@ -830,6 +832,7 @@ class MainWindow(QMainWindow):
         tabs.setCornerWidget(self.diagnostics, Qt.Corner.TopRightCorner)
         self.setCentralWidget(tabs)
         self.resize(1100, 640)
+        app_settings.install(self, store)
 
     def selected_sessions(self):
         """Session folders worth including in a report: the last recording and the Library selection."""
@@ -902,6 +905,7 @@ class MainWindow(QMainWindow):
         self.record.shutdown()
         self.convert.shutdown()
         self.library.archive.shutdown()  # A partly written backup file is removed; finished ones stay.
+        app_settings.save_window(self)
         event.accept()
 
 
@@ -949,6 +953,18 @@ QScrollBar::add-line, QScrollBar::sub-line { height: 0; width: 0; }
 QScrollBar::add-page, QScrollBar::sub-page { background: transparent; }
 QToolTip { background: #2a2c31; color: #e6e6e6; border: 1px solid #3a3d44; }
 QLabel#stat { font-family: monospace; color: #ffffff; }
+QDoubleSpinBox { background: #2a2c31; border: 1px solid #34363c; border-radius: 6px; padding: 5px 8px;
+                 min-height: 20px; selection-background-color: #e53935; }
+QDoubleSpinBox:focus { border: 1px solid #e53935; }
+QDoubleSpinBox::up-button, QDoubleSpinBox::down-button { width: 0; border: none; }
+QPushButton:focus, QCheckBox:focus, QListWidget:focus, QToolButton:focus { outline: none; border: 1px solid #e53935; }
+QScrollArea, QScrollArea > QWidget > QWidget { background: transparent; }
+QLabel#settingsHeading, QLabel#setupHeadline { font-size: 16px; font-weight: 600; color: #ffffff; padding: 4px 0; }
+QLabel#hint { color: #a9abb2; font-size: 12px; }
+QLabel#settingsMessage { background: #202226; border: 1px solid #3a3d44; border-radius: 6px; padding: 8px; }
+QLabel#settingsMessage[error="true"] { border: 1px solid #ef5350; color: #ffb4b0; }
+QFrame#setupRow { background: #202226; border: 1px solid #2a2c31; border-radius: 8px; }
+QFrame#setupRow QLabel { background: transparent; }
 """
 
 
@@ -959,13 +975,17 @@ def theme():
 def main():
     app = QApplication.instance() or QApplication(sys.argv)
     app.setApplicationName("Capture")
-    app.setStyle("Fusion")
-    app.setStyleSheet(theme())
+    app.setDesktopFileName("io.github.bigbenkenobi.Capture")  # matches the installed launcher and icon
     diagnostics_logs.configure_logging()
     diagnostics_logs.log_startup()
-    window = MainWindow()
+    store = SettingsStore.load()
+    if store.get("appearance.theme") == "dark":
+        app.setStyle("Fusion")
+        app.setStyleSheet(theme())
+    window = MainWindow(store=store)
     diagnostics_logs.install_exception_hooks(window.crash_notifier.crashed.emit)
     window.show()
+    app_settings.first_run(window)
     try:
         return app.exec()
     finally:

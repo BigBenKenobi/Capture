@@ -5,8 +5,7 @@
   <summary>Digitise, check and preserve analogue video tapes</summary>
   <!-- The licence of this metadata file only. -->
   <metadata_license>CC0-1.0</metadata_license>
-  <!-- The project licence has not been chosen yet; see docs/licensing.md. -->
-  <project_license>LicenseRef-proprietary</project_license>
+  <project_license>GPL-3.0-or-later</project_license>
   <developer id="io.github.bigbenkenobi">
     <name>Capture project</name>
   </developer>

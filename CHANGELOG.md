@@ -90,8 +90,11 @@ development plan (v0.2 engineering foundation, v0.3 reliable recording, and so o
   - Package workflow: builds the RPM twice and compares, then tests clean install, upgrade and
     removal on Fedora 45, proving that an existing recording and settings are byte-identical
     afterwards. A `v*` tag publishes the RPM, source RPM and checksums as a GitHub release.
-  - `docs/licensing.md` (dependency licence review; the project licence is not yet chosen),
-    `docs/packaging.md` and `docs/settings-and-setup.md`.
+  - Capture is now licensed under GPL-3.0-or-later (`LICENSE`), chosen by the project owner.
+    `docs/licensing.md` reviews the licence of every dependency,
+    with `docs/packaging.md` and `docs/settings-and-setup.md`.
+  - Settings window (Settings button or Ctrl+,) and a first-run setup window that shows the
+    checks in plain language; the window's size, position and tab are remembered.
 
 ## 0.1.0 (baseline, commit ae43552)
 

@@ -19,9 +19,7 @@ Version:        %{capture_version}
 Release:        %{capture_release}%{?dist}
 Summary:        Analogue video digitisation, preservation and tape management
 
-# The project licence has not been chosen yet (plan section 6.6, docs/licensing.md).
-# Until it is, this package is for the owner's own machines and must not be redistributed.
-License:        LicenseRef-Capture-Unreleased
+License:        GPL-3.0-or-later
 URL:            https://github.com/BigBenKenobi/Capture
 Source0:        capture-vhs-%{capture_pyversion}.tar.gz
 
@@ -72,7 +70,7 @@ installing, upgrading or removing this package.
 
 %install
 %pyproject_install
-%pyproject_save_files capture
+%pyproject_save_files -l capture
 
 install -D -m 0644 packaging/%{app_id}.desktop \
     %{buildroot}%{_datadir}/applications/%{app_id}.desktop

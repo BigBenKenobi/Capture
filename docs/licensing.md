@@ -1,16 +1,16 @@
 # Licensing and distribution review
 
-Status: review complete, project licence **not yet chosen** (plan section 6.6). This is an
-engineering review of what Capture uses and what each licence asks for. It is not legal
-advice.
+Status: review complete. Capture is licensed under the **GNU General Public License,
+version 3 or (at your option) any later version** (`GPL-3.0-or-later`), chosen by the project
+owner on 22 December 2026. This is an engineering review of what Capture uses and what each
+licence asks for. It is not legal advice.
 
 ## Where things stand
 
-- The GitHub repository is public and has no licence file. With no licence, other people may
-  read the code but have no permission to use, change or share it. That is a safe default,
-  but it also means nobody else can legally package or contribute to Capture.
-- The RPM is tagged `LicenseRef-Capture-Unreleased` until a licence is chosen. It is built
-  for the owner's own machines and is not to be redistributed in that state.
+- The full licence text is in `LICENSE`. `pyproject.toml`, the RPM and the software-centre
+  metadata all carry the same `GPL-3.0-or-later` tag, and the RPM installs the licence text.
+- Anyone may use, study, change and share Capture. Anyone who shares it, changed or not,
+  must pass on the same freedoms and make the source available.
 - The repository and the RPM contain only Capture's own source, its three small icons and
   its documents. No third-party source code, fonts, sounds or media are copied in. (The
   icons were drawn for the project; if any came from an icon set, its licence needs adding
@@ -29,9 +29,9 @@ and the RPM distributes none of these works.
 | Component | How Capture uses it | Licence (upstream) | What that asks of Capture |
 |---|---|---|---|
 | Python 3 | Runs the application | PSF-2.0 | Nothing for a program that runs on it |
-| PySide6 (Qt for Python) and Qt 6 | Imported for the window | LGPL-3.0-only, or GPL, or commercial | See "Qt and PySide6" below |
+| PySide6 (Qt for Python) and Qt 6 | Imported for the window | LGPL-3.0-only, or GPL-3.0-only with the Qt exception, or commercial | See "Qt and PySide6" below |
 | NumPy | Imported for calibration measurements | BSD-3-Clause | Nothing while it is not bundled; keep its notice if it ever is |
-| FFmpeg and ffprobe | Run as separate programs | LGPL-2.1-or-later; GPL when built with GPL parts such as x264 and x265 | See "FFmpeg" below |
+| FFmpeg and ffprobe | Run as separate programs | LGPL-2.1-or-later upstream; GPL when built with GPL parts. Fedora's `ffmpeg-free` is tagged GPL-3.0-or-later | See "FFmpeg" below |
 | v4l-utils (`v4l2-ctl`) | Run as a separate program | GPL-2.0-or-later (tools), LGPL-2.1-or-later (libraries) | Nothing; it is not linked or bundled |
 | alsa-utils (`arecord`) | Run as a separate program | GPL-2.0-or-later | Nothing; it is not linked or bundled |
 | coreutils (`stdbuf`) | Run as a separate program | GPL-3.0-or-later | Nothing; it is not linked or bundled |
@@ -48,7 +48,7 @@ so this table can be checked against what Fedora actually ships.
 
 Capture imports PySide6, which is offered under the LGPL version 3 (or the GPL, or a
 commercial licence). Using an LGPL library from a separately installed system package is
-compatible with any project licence, open or closed, because the person can replace the
+compatible with Capture's GPL licence, because the person can replace the
 library freely. The obligations are light and already met by the RPM model: do not prevent
 replacing Qt, and say that Qt is used. The app's About box should carry that notice; this is
 tracked with the interface polish work.
@@ -65,7 +65,8 @@ use and places no condition on Capture's own licence, whichever FFmpeg build is 
 
 Two FFmpeg builds matter on Fedora:
 
-- **`ffmpeg-free`** (Fedora). LGPL build without patent-encumbered encoders. It has
+- **`ffmpeg-free`** (Fedora). Built without patent-encumbered encoders; Fedora tags the
+  package `GPL-3.0-or-later` (checked in the Package workflow on 22 December 2026). It has
   everything recording needs (FFV1, PCM, Matroska). It has no x264 or x265 encoder, so the
   Convert tab's H.264 and H.265 presets are unavailable; first-run setup explains this.
 - **`ffmpeg`** (RPM Fusion). Built with GPL parts, including x264 and x265. The person
@@ -90,31 +91,28 @@ feature (plan section 5.2). Capture will run it as a separate process and will n
 | MVTools for VapourSynth | GPL-2.0-or-later | Plugin, separate install |
 | znedi3, EEDI3, fmtconv and similar plugins | GPL-2.0-or-later or more permissive | Plugins, separate install |
 
-Because several of these are GPL, they must stay optional and separately installed unless
-Capture itself is GPL-licensed. Copying any of their code into Capture would require a
-GPL-compatible project licence. The exact plugin list is confirmed when the restoration
+Several of these are GPL. Capture's own GPL-3.0-or-later licence is compatible with them, so
+closer integration later is possible; they still stay optional and separately installed. The exact plugin list is confirmed when the restoration
 work lands.
 
-## Choosing the project licence
+## Why GPL-3.0-or-later
 
-| Option | Effect | Fits Capture? |
+| Option considered | Effect | Outcome |
 |---|---|---|
-| GPL-3.0-or-later | Anyone may use, change and share it; shared versions must stay open | Recommended. Compatible with every dependency above, including optional GPL plugins if they were ever integrated more closely, and accepted by Fedora and COPR |
-| MIT (or BSD, Apache-2.0) | Anyone may use it for anything, including closed products | Also compatible with the current design. Would not allow copying GPL code into Capture later |
-| No licence | All rights reserved | Fine while the app is personal, but blocks COPR, Fedora and outside contributions |
+| GPL-3.0-or-later | Anyone may use, change and share it; shared versions must stay open | **Chosen.** Compatible with every dependency above, including the optional GPL plugins if they are ever integrated more closely, and accepted by Fedora and COPR |
+| MIT (or BSD, Apache-2.0) | Anyone may use it for anything, including closed products | Compatible with the current design, but would not allow copying GPL code into Capture later |
+| No licence | All rights reserved | Would block COPR, Fedora and outside contributions |
 
 Notes:
 
-- While there is a single author, the licence can be changed later. Once outside
+- While there is a single author, the licence can still be changed. Once outside
   contributions are accepted, changing it needs every contributor's agreement.
-- COPR only hosts software under a free licence, so COPR distribution waits for this choice.
+- COPR only hosts software under a free licence. That condition is now met
+  (`docs/packaging.md`).
 - The AppStream metadata file itself is under CC0-1.0, which is the usual choice for that
   file and says nothing about the application's licence.
 
-## When the licence is chosen
+## Still to do
 
-1. Add the `LICENSE` file and `license = "<SPDX identifier>"` in `pyproject.toml`.
-2. Set `License:` in `packaging/capture-vhs.spec`, add `%license LICENSE`, and set
-   `<project_license>` in the metainfo file.
-3. Add the licence and the Qt notice to the About box.
-4. Remove the "not chosen" notes from this document and the README.
+- [ ] Show the licence and the Qt notice in the app's About box (with the interface polish).
+- [ ] Confirm the exact optional restoration plugin list when that work lands.

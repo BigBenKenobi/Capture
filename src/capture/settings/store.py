@@ -36,16 +36,16 @@ SCHEMA_VERSION = 1
 FILE_NAME = "settings.json"
 
 # Notification events, the same identifiers as capture.notifications.Event.
-NOTIFICATION_EVENTS = (
-    "recording_completed",
-    "recording_interrupted",
-    "verification_completed",
-    "verification_failed",
-    "conversion_completed",
-    "backup_completed",
-    "low_disk_space",
-    "signal_loss",
-)
+NOTIFICATION_EVENTS = {
+    "recording_completed": "Tell me when a recording completes",
+    "recording_interrupted": "Tell me when a recording is interrupted",
+    "verification_completed": "Tell me when a check completes",
+    "verification_failed": "Tell me when a check fails",
+    "conversion_completed": "Tell me when a conversion completes",
+    "backup_completed": "Tell me when a backup completes",
+    "low_disk_space": "Tell me when disk space is low",
+    "signal_loss": "Tell me when the video signal is lost",
+}
 
 VIDEO_STANDARDS = ("PAL",)  # the only standard verified on hardware; see the plan, 5.8
 VERIFY_MODES = ("automatic", "ask", "postpone")
@@ -125,158 +125,223 @@ class Setting:
     check: Check
     label: str
     help: str = ""
-    # Machine-specific values (window placement) are left out of exports by default.
+    # What kind of control edits it: bool, int, float, choice, folder, text, or hidden for
+    # values the app keeps for itself (window placement).
+    kind: str = "text"
+    choices: tuple[str, ...] = ()
+    minimum: float = 0
+    maximum: float = 0
+    unit: str = ""
+    # Machine-specific values (window placement) are left out of exports.
     portable: bool = True
+
+    @property
+    def group(self) -> str:
+        return self.key.split(".", 1)[0]
+
+
+def _switch(key: str, default: bool, label: str, help: str = "") -> Setting:
+    return Setting(key, default, _boolean, label, help, kind="bool")
+
+
+def _whole(key: str, default: int, low: int, high: int, label: str, help: str = "", unit: str = "") -> Setting:
+    check = _number(low, high, whole=True)
+    return Setting(key, default, check, label, help, kind="int", minimum=low, maximum=high, unit=unit)
+
+
+def _decimal(key: str, default: float, low: float, high: float, label: str, help: str = "", unit: str = "") -> Setting:
+    return Setting(key, default, _number(low, high), label, help, kind="float", minimum=low, maximum=high, unit=unit)
+
+
+def _pick(key: str, default: str, choices: tuple[str, ...], label: str, help: str = "") -> Setting:
+    return Setting(key, default, _choice(*choices), label, help, kind="choice", choices=choices)
+
+
+def _path(key: str, label: str, help: str = "") -> Setting:
+    return Setting(key, None, _optional(_folder), label, help, kind="folder")
+
+
+def _words(key: str, label: str, help: str = "") -> Setting:
+    return Setting(key, None, _optional(_text), label, help, kind="text")
+
+
+def _private(key: str, default: Any, check: Check, label: str) -> Setting:
+    return Setting(key, default, check, label, kind="hidden", portable=False)
+
+
+# Section titles, in the order the Settings window shows them.
+GROUPS: dict[str, str] = {
+    "folders": "Folders",
+    "devices": "Capture device",
+    "verification": "Checking recordings",
+    "conversion": "Conversion",
+    "notifications": "Notifications",
+    "disk": "Disk space",
+    "background": "Background work",
+    "calibration": "Calibration",
+    "appearance": "Appearance and behaviour",
+    "window": "Window",
+}
 
 
 def _settings() -> list[Setting]:
     items = [
         # 6.1 folders
-        Setting(
+        _path(
             "folders.capture",
-            None,
-            _optional(_folder),
             "Default capture folder",
-            "Where new recordings are saved. Empty means the standard folder (Videos/Capture).",
+            "Where new recordings are saved. Leave empty for the standard folder (Videos/Capture).",
         ),
-        Setting(
+        _path(
             "folders.backup",
-            None,
-            _optional(_folder),
             "Default backup folder",
             "Where verified backup copies go, ideally on a different drive.",
         ),
         # 6.1 devices. Empty means: find the supported device when the app starts.
-        Setting(
+        _words(
             "devices.video",
-            None,
-            _optional(_text),
             "Default capture device",
-            "The video capture device, for example a /dev/v4l/by-id/ path. Empty finds the USB-Live2.",
+            "The video capture device, for example a /dev/v4l/by-id/ path. Leave empty to find the USB-Live2.",
         ),
-        Setting(
+        _words(
             "devices.audio",
-            None,
-            _optional(_text),
             "Default audio device",
-            "The ALSA capture device, for example hw:CARD=Live2,DEV=0. Empty finds the USB-Live2.",
+            "The ALSA capture device, for example hw:CARD=Live2,DEV=0. Leave empty to find the USB-Live2.",
         ),
-        Setting(
+        _whole(
             "devices.video_input",
             0,
-            _number(0, 15, whole=True),
+            0,
+            15,
             "Default video input",
             "Input number on the capture device. 0 is composite on the USB-Live2.",
         ),
-        Setting("devices.video_standard", "PAL", _choice(*VIDEO_STANDARDS), "Default video standard"),
+        _pick(
+            "devices.video_standard",
+            "PAL",
+            VIDEO_STANDARDS,
+            "Default video standard",
+            "PAL is the only standard verified on hardware so far.",
+        ),
         # 6.1 conversion
-        Setting(
+        _words(
             "conversion.default_preset",
-            None,
-            _optional(_text),
             "Default conversion preset",
-            "The preset the Convert tab starts with. Empty uses the recommended preset.",
+            "The preset the Convert tab starts with. Leave empty for the recommended preset.",
         ),
         # 6.1 verification preferences
-        Setting(
+        _pick(
             "verification.after_recording",
             "automatic",
-            _choice(*VERIFY_MODES),
+            VERIFY_MODES,
             "Check a recording when it finishes",
             "automatic checks straight away, ask offers the choice, postpone leaves it marked as not yet checked.",
         ),
-        Setting(
+        _switch(
             "verification.checksum_after_recording",
             True,
-            _boolean,
             "Write archival checksums when a recording finishes",
         ),
-        Setting(
+        _whole(
             "verification.recheck_reminder_days",
             180,
-            _number(0, 3650, whole=True),
-            "Remind me to re-check stored recordings after this many days",
-            "0 turns the reminder off.",
+            0,
+            3650,
+            "Remind me to re-check stored recordings",
+            "How long after the last check a stored recording is flagged for another. 0 turns the reminder off.",
+            unit="days",
         ),
         # 6.1 notifications (the shape capture.notifications.NotificationSettings reads)
-        Setting("notifications.desktop", True, _boolean, "Show desktop notifications"),
-        Setting("notifications.sound", False, _boolean, "Play a sound with notifications"),
-        Setting(
+        _switch("notifications.desktop", True, "Show desktop notifications"),
+        _switch("notifications.sound", False, "Play a sound with notifications"),
+        _decimal(
             "notifications.repeat_interval_seconds",
             300.0,
-            _number(0, 86400),
-            "Shortest time between repeated warnings, in seconds",
+            0,
+            86400,
+            "Shortest time between repeated warnings",
+            "Stops a flickering signal or a nearly full disk from sending a stream of notifications.",
+            unit="seconds",
         ),
         # 6.1 disk-space thresholds (the shape capture.reliability.disk.DiskPolicy reads)
-        Setting(
+        _decimal(
             "disk.warning_minutes",
             30.0,
-            _number(0, 1440),
-            "Warn when less than this many minutes of recording space is left",
+            0,
+            1440,
+            "Warn when recording space is running low",
+            "Warn when less than this much recording time fits on the disk.",
+            unit="minutes left",
         ),
-        Setting(
+        _decimal(
             "disk.critical_minutes",
             10.0,
-            _number(0, 1440),
-            "Warn urgently when less than this many minutes is left",
+            0,
+            1440,
+            "Warn urgently",
+            "Warn urgently when less than this much recording time fits. Must not be more than the first warning.",
+            unit="minutes left",
         ),
-        Setting(
+        _whole(
             "disk.reserve_mib",
             512,
-            _number(64, 1024 * 1024, whole=True),
-            "Space kept free for finishing a recording, in MiB",
+            64,
+            1024 * 1024,
+            "Space kept free for finishing a recording",
             "The recording stops safely before it would use this reserve.",
+            unit="MiB",
         ),
         # 6.1 background processing limits (capture.reliability.workload.WorkloadPolicy)
-        Setting(
+        _whole(
             "background.max_jobs_idle",
             2,
-            _number(1, 16, whole=True),
+            1,
+            16,
             "Background jobs at once when nothing is recording",
+            "Checks and conversions that may run side by side.",
         ),
-        Setting(
+        _whole(
             "background.max_jobs_recording",
             1,
-            _number(0, 16, whole=True),
+            0,
+            16,
             "Background jobs at once while recording",
             "0 pauses checking and converting for as long as a recording is running.",
         ),
-        Setting(
+        _decimal(
             "background.load_per_cpu_limit",
             0.85,
-            _number(0.1, 4.0),
+            0.1,
+            4.0,
             "Pause background work above this processor load while recording",
+            "1.0 means every processor core is fully busy.",
         ),
         # 6.1 calibration profiles
-        Setting(
+        _words(
             "calibration.default_profile",
-            None,
-            _optional(_text),
             "Default calibration profile",
-            "The device calibration profile applied to new recordings. Empty means none.",
+            "The device calibration profile applied to new recordings. Leave empty for none.",
         ),
         # 6.1 appearance
-        Setting("appearance.theme", "dark", _choice(*THEMES), "Theme"),
-        Setting(
-            "appearance.confirm_before_stopping",
-            True,
-            _boolean,
-            "Ask before stopping a recording early",
+        _pick(
+            "appearance.theme",
+            "dark",
+            THEMES,
+            "Theme",
+            "dark is Capture's own look; system follows the desktop. Takes effect the next time Capture starts.",
         ),
-        Setting("appearance.keep_display_awake", False, _boolean, "Keep the display awake while recording"),
-        Setting("appearance.monitor_audio", False, _boolean, "Play the incoming sound while recording"),
+        _switch("appearance.confirm_before_stopping", True, "Ask before stopping a recording early"),
+        _switch("appearance.keep_display_awake", False, "Keep the display awake while recording"),
+        _switch("appearance.monitor_audio", False, "Play the incoming sound while recording"),
         # 6.1 window size and position
-        Setting("window.remember", True, _boolean, "Remember the window size and position"),
-        Setting("window.geometry", None, _optional(_bytes_base64), "Saved window size and position", portable=False),
-        Setting("window.state", None, _optional(_bytes_base64), "Saved window layout", portable=False),
-        Setting("window.last_tab", 0, _number(0, 32, whole=True), "Tab shown last", portable=False),
+        _switch("window.remember", True, "Remember the window size and position"),
+        _private("window.geometry", None, _optional(_bytes_base64), "Saved window size and position"),
+        _private("window.state", None, _optional(_bytes_base64), "Saved window layout"),
+        _private("window.last_tab", 0, _number(0, 32, whole=True), "Tab shown last"),
         # 6.2 first-run setup: the Capture version whose setup checks were last completed.
-        Setting("setup.completed_version", None, _optional(_text), "First-run setup completed", portable=False),
+        _private("setup.completed_version", None, _optional(_text), "First-run setup completed"),
     ]
-    items.extend(
-        Setting(f"notifications.events.{event}", True, _boolean, f"Notify: {event.replace('_', ' ')}")
-        for event in NOTIFICATION_EVENTS
-    )
+    items.extend(_switch(f"notifications.events.{event}", True, label) for event, label in NOTIFICATION_EVENTS.items())
     return items
 
 

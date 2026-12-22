@@ -129,6 +129,7 @@ jobs:
           capture check-ffmpeg --hardware
           capture settings show | grep 'notifications.sound = true'
           capture setup-check --technical
+          dnf -y -q install desktop-file-utils
           desktop-file-validate /usr/share/applications/io.github.bigbenkenobi.Capture.desktop
           test -f /usr/share/icons/hicolor/scalable/apps/io.github.bigbenkenobi.Capture.svg
           test -f /usr/share/metainfo/io.github.bigbenkenobi.Capture.metainfo.xml

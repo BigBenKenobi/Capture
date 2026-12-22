@@ -85,6 +85,11 @@ def test_package_files_agree_with_each_other():
     assert f"Icon={app_id}" in desktop and "Exec=capture" in desktop
     assert f"<id>{app_id}</id>" in metainfo and f"{app_id}.desktop" in metainfo
     assert f"%global app_id {app_id}" in spec_text
+    licence = "GPL-3.0-or-later"
+    assert f"License:        {licence}" in spec_text
+    assert f"<project_license>{licence}</project_license>" in metainfo
+    assert f'license = "{licence}"' in (ROOT / "pyproject.toml").read_text()
+    assert (ROOT / "LICENSE").read_text().startswith("GNU GENERAL PUBLIC LICENSE\nVersion 3")
     # Recordings and settings must survive upgrades and removal: no scriptlets, ever.
     for scriptlet in ("%pre", "%post", "%preun", "%postun", "%pretrans", "%posttrans", "%triggerin"):
         assert not any(line.split()[:1] == [scriptlet] for line in spec_text.splitlines()), scriptlet

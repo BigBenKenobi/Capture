@@ -97,16 +97,17 @@ On every change, in a clean Fedora 45 container (`.github/workflows/package.yml`
 The release job refuses to publish if the tag does not match the version, if the version is
 a development version, or if the changelog has no section for it.
 
-## COPR: evaluated, deferred until a licence is chosen
+## COPR: evaluated, ready to enable
 
 COPR would give `sudo dnf copr enable ...` followed by automatic updates through the normal
 system updater, built for each Fedora release. The spec file here already works with COPR's
-"build from a Git repository" mode.
+"build from a Git repository" mode, and Capture's GPL-3.0-or-later licence meets COPR's rule
+that it only hosts free software.
 
-It is deferred for one reason: COPR only accepts software under a free licence, and Capture's
-licence has not been chosen (`docs/licensing.md`). Once it is, enabling COPR needs a COPR
-account and a project pointing at this repository. Until then, tagged GitHub releases are the
-distribution channel, and updates are installed by downloading the newer RPM.
+What remains is an account-level step for the project owner: a Fedora account, a COPR project
+pointing at this repository, and a webhook so that each tag builds. Until that is set up,
+tagged GitHub releases are the distribution channel, and updates are installed by
+downloading the newer RPM.
 
 ## Flatpak: to be evaluated after the RPM is stable
 

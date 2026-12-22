@@ -172,8 +172,13 @@ def test_ffmpeg_features_pass_and_fail(computer):
 def test_viewing_copy_encoders(computer):
     result = checks.check_conversion_encoders(computer.env())
     assert result.status == OK and result.data["video"] == ["libx265", "libx264"]
+
+
+def test_fedora_ffmpeg_free_with_av1_only_warns_about_h264_and_h265(computer):
     computer.encoders = FREE_ENCODERS
-    assert checks.check_conversion_encoders(computer.env()).status == OK  # AV1 alone is enough to convert
+    result = checks.check_conversion_encoders(computer.env())
+    assert result.status == WARNING and result.data["video"] == ["libsvtav1"]
+    assert "AV1" in result.summary and "RPM Fusion" in result.action
 
 
 def test_stock_fedora_ffmpeg_without_viewing_encoders_is_a_warning_not_a_problem(computer):
