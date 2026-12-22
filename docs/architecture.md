@@ -124,6 +124,29 @@ How a finished capture is classified:
 | Verdict, no errors, audit results for both tracks | passed |
 | Verdict but no audit results, or the master is missing | inconclusive |
 
+## Logging and diagnostics
+
+`capture.diagnostics` (standard library only):
+
+- **Application log**: `~/.local/state/capture/logs/capture.log` (or under `XDG_STATE_HOME`;
+  `CAPTURE_STATE_DIR` overrides it for tests). It rotates at 2 MB and keeps four older
+  files. Each run starts with the versions of Capture, Python, the operating system,
+  PySide6/Qt, FFmpeg, ffprobe, v4l2-ctl, arecord and stdbuf.
+- **Per-session logs**: `capture.log` (FFmpeg), `decode.log` and `observer.log` in each
+  session folder, as before. **Per-conversion logs**: `<name>.convert.log` beside each
+  `<name>.convert.json`, kept even when the conversion fails and its output is removed.
+- **Unhandled exceptions** on any thread are logged, saved as
+  `~/.local/state/capture/crashes/crash-<time>.txt` with a traceback and versions, and shown
+  in a dialog with a **Copy technical details** button. An unexpected error on the recorder
+  thread also releases the window instead of leaving it in "recording". Hard crashes
+  (segmentation faults) are traced to `logs/fault.log` by Python's faulthandler.
+- **Copy technical details** (Record tab after a problem, and the Diagnostics menu) copies
+  versions, the session's states, errors and the last lines of the logs.
+- **Export diagnostic report** (Diagnostics menu, or `capture diagnostics --export
+  report.zip [SESSION...]`) writes a zip of text only: versions, application logs, crash
+  reports and each session's metadata and logs. Video, audio and hash evidence are listed by
+  size and never copied. An existing file is never overwritten.
+
 ## Session files written today (layout 1)
 
 `master.mkv`, `session.json`, `report.json`, `tape.json` (app only), `source.framehash`,
