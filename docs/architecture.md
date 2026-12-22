@@ -17,7 +17,7 @@ src/capture/
         hardware_capture.py   recorder, growing-master observer, input audit, validation, CLI
     ui/                 Qt (PySide6) window
         main_window.py        Record and Library tabs, theme, main()
-        convert_tab.py        Convert tab and its FFmpeg command builders
+        conversion_tab.py     Convert tab: profiles, restoration, previews, queue
     settings/           paths and, later, user settings
     metadata/           versioned schemas, atomic writes, state model (Milestone 1.5 / 1.6)
     events/             quality events and the timeline model (format shared with the live detectors)

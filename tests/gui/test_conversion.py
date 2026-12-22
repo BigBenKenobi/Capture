@@ -1,41 +1,23 @@
-"""Convert-tab workflows: queue creation, completion, cancellation and failure handling."""
+"""Convert-tab workflows: profiles, the persistent queue, completion, cancellation and failures."""
 
 import json
 import shutil
 import subprocess
-from dataclasses import replace
+from pathlib import Path
 
 import pytest
 from PySide6.QtWidgets import QMessageBox
 
-from capture.ui import convert_tab
+from capture.conversion import jobqueue
+from capture.conversion.jobqueue import ConversionQueue
+from capture.conversion.profiles import PROFILES, recipe_for
+from capture.conversion.recipe import SourceInfo
+from capture.ui import conversion_tab
 
-pytestmark = [pytest.mark.ffmpeg]
+pytestmark = [pytest.mark.ffmpeg, pytest.mark.skipif(not shutil.which("ffmpeg"), reason="ffmpeg is needed")]
 
-
-def available_preset():
-    """The first built-in preset this machine can really encode, or None.
-
-    Being listed by ``ffmpeg -encoders`` is not enough: a hardware encoder is listed even
-    when the machine has no such hardware, so each candidate encodes a few frames.
-    """
-    if not shutil.which("ffmpeg"):
-        return None
-    for name, settings in convert_tab.PRESETS.items():
-        encoder = convert_tab.ENCODERS[settings.encoder]
-        trial = ["ffmpeg", "-v", "error", "-nostdin", "-f", "lavfi", "-i", "testsrc2=size=720x576:rate=25:duration=0.4"]
-        trial += ["-f", "lavfi", "-i", "sine=sample_rate=48000:duration=0.4", "-pix_fmt", "yuv420p"]
-        trial += ["-c:v", encoder["codec"], encoder["speed"], settings.speed, *convert_tab.AUDIO[settings.audio]]
-        try:
-            if subprocess.run([*trial, "-f", "null", "-"], capture_output=True, timeout=60).returncode == 0:
-                return name
-        except (OSError, subprocess.SubprocessError):
-            continue
-    return None
-
-
-PRESET = available_preset()
-needs_encoder = pytest.mark.skipif(PRESET is None, reason="No built-in conversion preset is supported by this FFmpeg")
+# Lossless FFV1 + PCM: every FFmpeg build can encode it, so these run on any machine.
+PROFILE = "restored-hq"
 
 
 def make_master(folder, seconds):
@@ -53,6 +35,27 @@ def make_master(folder, seconds):
     return master
 
 
+def choose(convert, profile=PROFILE, field_order="tff"):
+    convert.profile.setCurrentIndex(convert.profile.findData(profile))
+    convert.field.setCurrentIndex(convert.field.findData(field_order))
+
+
+def test_every_profile_is_offered_and_fills_the_controls(window):
+    convert = window.convert
+    assert [convert.profile.itemData(i) for i in range(convert.profile.count())] == list(PROFILES)
+    for profile in PROFILES:
+        choose(convert, profile)
+        # "Custom" starts as a copy of the H.264 viewing copy, so it reads as that until something changes.
+        shown = "viewing-h264" if profile == "custom" else profile
+        assert convert.recipe == recipe_for(shown, convert.recipe.source), profile
+        assert convert.warning.text() == "" or "FFmpeg has no" in convert.warning.text()
+        assert convert.picture_page.isEnabled() == (not convert.recipe.passthrough())
+    # Changing one setting turns the profile into "Custom export settings".
+    choose(convert, "viewing-h264")
+    convert.widgets["video.quality"].setValue(22)
+    assert convert.profile.currentData() == "custom" and convert.recipe.video.quality == 22
+
+
 def test_adding_without_a_master_asks_for_one(window, monkeypatch):
     shown = []
     monkeypatch.setattr(QMessageBox, "information", lambda *arguments: shown.append(arguments[1]))
@@ -65,93 +68,203 @@ def test_invalid_settings_are_explained_and_not_queued(window, monkeypatch, tmp_
     shown = []
     monkeypatch.setattr(QMessageBox, "warning", lambda *arguments: shown.append(arguments[2]))
     convert = window.convert
-    convert.audio.setCurrentText("FLAC (lossless)")
-    convert.container.setCurrentText("MP4")
-    assert "FLAC audio needs MKV" in convert.warning.text()  # shown as soon as it is chosen
+    choose(convert, "viewing-h264")
+    audio = convert.widgets["audio.codec"]
+    audio.setCurrentIndex(audio.findData("flac"))
+    assert "FLAC (lossless) audio needs MKV" in convert.warning.text()  # shown as soon as it is chosen
     master = tmp_path / "session" / "master.mkv"
     master.parent.mkdir()
     master.write_bytes(b"")
-    convert.add(master, "Tape", convert.current_settings())
-    assert shown and "FLAC audio needs MKV" in shown[0]
+    assert convert.add(master, "Tape", convert.recipe) is None
+    assert shown and "FLAC (lossless) audio needs MKV" in shown[0]
     assert convert.jobs == []
 
 
-def test_damaged_saved_settings_fall_back_to_defaults(make_window, settings):
-    settings.setValue("convert_settings", '{"encoder": "H.265 (x265)", "quality": ')
-    window = make_window()
-    assert window.convert.current_settings() == replace(
-        convert_tab.Settings(), field_order=window.convert.current_settings().field_order
+def test_unknown_field_order_is_never_guessed(window, tmp_path):
+    master = make_master(tmp_path / "captures" / "unknown", 1)
+    convert = window.convert
+    choose(convert, PROFILE, "auto")
+    convert.set_source(master)
+    assert convert.recipe.source.field_order == "unknown"
+    assert "field order is not known yet" in convert.warning.text()
+    assert "not known yet" in convert.field.itemText(0)
+    convert.field.setCurrentIndex(convert.field.findData("bff"))
+    assert convert.recipe.source.field_order == "bff" and "field order" not in convert.warning.text()
+    # A recording's own measurement is used when it is clear-cut.
+    (master.parent / "report.json").write_text(
+        json.dumps({"master": {"field_order": {"idet_counts": {"tff": 900, "bff": 2}}}})
     )
+    convert.set_source(master)
+    assert convert.field.currentData() == "auto" and convert.recipe.source.field_order == "tff"
 
 
-@needs_encoder
+def test_damaged_saved_settings_fall_back_to_the_default_profile(make_window, settings):
+    settings.setValue("convert_recipe", '{"kind": "conversion-recipe", "video": ')
+    window = make_window()
+    assert window.convert.recipe == recipe_for("viewing-h264", window.convert.recipe.source)
+    assert window.crash_dialog is None
+
+
+def test_settings_and_restoration_controls_round_trip(make_window, monkeypatch):
+    first = make_window().convert
+    choose(first, "viewing-h265")
+    first.widgets["video_restoration.denoise.chroma_spatial"].setValue(3.0)
+    first.widgets["video_restoration.levels.saturation"].setValue(1.2)
+    first.widgets["audio_restoration.hum.enabled"].setChecked(True)
+    first.widgets["audio_restoration.timing.offset_ms"].setValue(80.0)
+    recipe = first.recipe
+    assert recipe.video_restoration.denoise.chroma_spatial == 3.0 and recipe.audio_restoration.hum.enabled
+    first.reset_group("video_restoration", "denoise")
+    assert not first.recipe.video_restoration.denoise.any() and first.recipe.video_restoration.levels.saturation == 1.2
+
+    # Presets: apply a built-in one (timing is the tape's, so it is kept), then save our own.
+    first.preset.setCurrentIndex(first.preset.findData("VHS light clean"))
+    first.apply_preset()
+    assert first.recipe.video_restoration.mask.bottom == 8 and first.recipe.audio_restoration.timing.offset_ms == 80.0
+    monkeypatch.setattr(conversion_tab.QInputDialog, "getText", lambda *arguments: ("Grandad", True))
+    first.save_preset()
+    assert first.preset.findData("Grandad") >= 0
+
+    second = make_window().convert
+    assert second.recipe.video == first.recipe.video
+    assert second.recipe.video_restoration == first.recipe.video_restoration
+    assert second.recipe.source.field_order == "unknown"  # never remembered from the previous tape
+    assert second.preset.findData("Grandad") >= 0
+
+
 def test_queued_conversion_completes_and_leaves_the_master_untouched(window, wait_until, tmp_path):
     master = make_master(tmp_path / "captures" / "wedding", 2)
     before = (master.stat().st_size, master.stat().st_mtime_ns, master.read_bytes())
     convert = window.convert
-    convert.preset.setCurrentText(PRESET)
+    choose(convert)
     convert.set_source(master)
+    choose(convert)
     convert.add_current()
-    assert len(convert.jobs) == 1 and convert.jobs[0].state == "Waiting"
+    assert len(convert.jobs) == 1 and convert.jobs[0].state == "waiting"
     assert convert.jobs[0].name == "Wedding 1994"  # taken from tape.json
-    assert "Wedding 1994" in convert.queue.item(0).text()
-    assert not convert.busy()
+    assert "Wedding 1994" in convert.queue.item(0).text() and "Waiting" in convert.queue.item(0).text()
+    assert not convert.busy() and "Press Start queue" in convert.queue_status.text()
 
     convert.start.click()
-    assert convert.busy()
-    wait_until(lambda: not convert.busy(), 180, "the conversion queue to finish")
+    wait_until(lambda: convert.jobs[0].state not in ("waiting", "running"), 180, "the conversion queue to finish")
 
     job = convert.jobs[0]
-    assert job.state == "Done", job.state
-    assert job.output.exists() and job.output.stat().st_size > 0
-    assert job.output.parent == master.parent and job.output.name != "master.mkv"
-    recipe = json.loads((job.output.parent / f"{job.output.stem}.convert.json").read_text())
-    assert recipe["schema_version"] == 1 and recipe["command"][-1] == str(job.output)
-    assert "-n" in recipe["command"]  # never overwrite
-    log = (job.output.parent / f"{job.output.stem}.convert.log").read_text()
-    assert "Outcome: completed (exit code 0)" in log
+    output = Path(job.output)
+    assert job.state == "done", (job.state, job.error)
+    assert output.exists() and output.stat().st_size > 0
+    assert output.parent == master.parent / "derivatives" and output.name == "Wedding 1994.mkv"
+    record = json.loads((output.parent / "Wedding 1994.convert.json").read_text())
+    assert record["schema_version"] == 2 and record["plan"]["commands"][0][-1] == str(output)
+    assert "-n" in record["plan"]["commands"][0]  # never overwrite
+    assert record["validation"]["passed"] and record["master_unchanged"]
+    assert "# Outcome: completed" in (output.parent / "Wedding 1994.convert.log").read_text()
     assert (master.stat().st_size, master.stat().st_mtime_ns, master.read_bytes()) == before
-    assert convert.queue_status.text() == "All done."
+    wait_until(lambda: convert.queue_status.text() == "All done.", 10, "the status line")
+    assert "Done" in convert.queue.item(0).text()
+    history = jobqueue.read_history(master.parent / "reports" / "conversion-history.json")
+    assert len(history) == 1
 
 
-@needs_encoder
-def test_cancelling_a_conversion_removes_the_partial_copy_and_keeps_the_master(window, wait_until, tmp_path):
+def test_pausing_and_cancelling_removes_the_partial_copy_and_keeps_the_master(window, wait_until, tmp_path):
     master = make_master(tmp_path / "captures" / "long", 60)
     before = master.read_bytes()
     convert = window.convert
-    convert.preset.setCurrentText(PRESET)
     convert.set_source(master)
-    convert.add_current()
+    choose(convert)
+    estdif = convert.widgets["deinterlace.method"]
+    estdif.setCurrentIndex(estdif.findData("estdif"))  # the slowest built-in, so there is time to act
+    job = convert.add_current()
+    partial = jobqueue.partial_path(Path(job.output))
     convert.start.click()
-    job = convert.jobs[0]
-    wait_until(lambda: job.state == "Converting" and job.output.exists(), 60, "the conversion to start writing")
-    convert.start.click()  # Stop
-    wait_until(lambda: convert.process is None, 30, "FFmpeg to stop")
-    assert not convert.busy()
-    assert job.state == "Waiting"  # ready to be redone by Start queue
-    assert not job.output.exists()  # no half-written copy is left looking finished
+    wait_until(lambda: job.state == "running" and partial.exists() and job.progress > 0, 60, "the conversion to start")
+    assert convert.busy() and convert.start.text() == "Pause"
+
+    convert.start.click()  # Pause: FFmpeg is frozen, nothing is lost
+    assert not convert.busy() and convert.start.text() == "Start queue"
+    assert job.state == "running" and partial.exists()
+
+    convert.queue.setCurrentRow(0)
+    convert.cancel_selected()
+    wait_until(lambda: job.state == "cancelled", 30, "FFmpeg to stop")
+    assert not Path(job.output).exists() and not partial.exists()  # no half-written copy is left behind
     assert master.read_bytes() == before
-    assert "Outcome: cancelled" in (job.output.parent / f"{job.output.stem}.convert.log").read_text()
-    assert convert.start.text() == "Start queue"
+    assert "# Outcome: cancelled" in Path(job.output).with_name("Wedding 1994.convert.log").read_text()
+
+    convert.retry_selected()
+    assert job.state == "waiting"
+    convert.remove_selected()
+    assert convert.jobs == []
 
 
-@pytest.mark.skipif(not shutil.which("ffmpeg"), reason="ffmpeg is needed")
-def test_failed_conversion_reports_why_and_never_deletes_existing_files(window, wait_until, tmp_path, monkeypatch):
+def test_failed_conversion_reports_why_and_never_deletes_existing_files(window, wait_until, tmp_path):
     master = make_master(tmp_path / "captures" / "wedding", 1)
-    monkeypatch.setitem(convert_tab.ENCODERS["H.265 (x265)"], "codec", "encoder_that_is_not_installed")
     convert = window.convert
-    convert.preset.setCurrentText("Archive H.265 (recommended)")
     convert.set_source(master)
-    convert.add_current()
-    job = convert.jobs[0]
+    choose(convert)
+    job = convert.add_current()
     # A file that appears at the output path after queueing must survive a failed job.
-    job.output.write_text("an earlier copy")
+    output = Path(job.output)
+    output.parent.mkdir(exist_ok=True)
+    output.write_text("an earlier copy")
     convert.start.click()
-    wait_until(lambda: not convert.busy(), 60, "the queue to finish")
-    assert job.state.startswith("Failed: "), job.state
-    assert "Encoder not found" in job.state or "encoder" in job.state.lower()
-    assert job.output.read_text() == "an earlier copy"
+    wait_until(lambda: job.state == "failed", 60, "the queue to finish")
+    assert "already exists" in job.error and "Failed" in convert.describe(job)
+    assert output.read_text() == "an earlier copy"
     assert master.exists()
-    log = (job.output.parent / f"{job.output.stem}.convert.log").read_text()
-    assert "Outcome: failed" in log and "encoder_that_is_not_installed" in log
+    wait_until(lambda: "failed" in convert.queue_status.text(), 10, "the status line")
     assert window.crash_dialog is None
+
+
+def test_the_queue_is_still_there_after_restarting_the_application(make_window, tmp_path):
+    master = make_master(tmp_path / "captures" / "wedding", 1)
+    first = make_window().convert
+    first.set_source(master)
+    choose(first)
+    first.add_current()
+    first.add_current()
+    first.queue.setCurrentRow(1)
+    first.move_selected(-1)
+    names = [Path(job.output).name for job in first.jobs]
+    assert names == ["Wedding 1994 (2).mkv", "Wedding 1994.mkv"]
+    # A crash mid-job: the saved queue says "running".
+    first.jobs_queue.update(first.jobs[0].id, state="running", progress=0.5)
+
+    second = make_window().convert
+    assert [Path(job.output).name for job in second.jobs] == names
+    assert [job.state for job in second.jobs] == ["waiting", "waiting"] and second.jobs[0].interruptions == 1
+    assert second.queue.count() == 2 and not second.busy()
+    assert isinstance(second.jobs_queue, ConversionQueue)
+
+
+def test_auto_convert_queues_a_verified_recording_only_when_its_field_order_is_known(window, wait_until, tmp_path):
+    convert = window.convert
+    choose(convert, PROFILE, "auto")
+    convert.auto.setChecked(True)
+    unknown = make_master(tmp_path / "captures" / "unknown", 1)
+    convert.recorded(unknown.parent, True)
+    assert convert.jobs == [] and "skipped" in convert.queue_status.text()
+
+    known = make_master(tmp_path / "captures" / "known", 1)
+    (known.parent / "report.json").write_text(
+        json.dumps({"master": {"field_order": {"idet_counts": {"tff": 0, "bff": 700}}}})
+    )
+    convert.recorded(known.parent, False)  # a recording that failed verification is not converted
+    assert convert.jobs == []
+    convert.recorded(known.parent, True)
+    assert len(convert.jobs) == 1 and convert.jobs[0].spec().recipe.source.field_order == "bff"
+    wait_until(lambda: convert.jobs[0].state == "done", 120, "the automatic conversion")
+    assert convert.jobs[0].spec().source == known and SourceInfo().field_order == "unknown"
+
+
+def test_previews_render_for_a_chosen_master(window, tmp_path):
+    master = make_master(tmp_path / "captures" / "preview", 2)
+    convert = window.convert
+    convert.set_source(master)
+    choose(convert, "viewing-h264")
+    convert.render_preview()
+    assert convert.before.picture is not None and convert.after.picture is not None
+    convert.preview_mode.setCurrentText("Split screen")
+    convert.render_preview()
+    assert convert.after.picture is not None and convert.before.isHidden()
+    convert.check_clipping()
+    assert "No clipping detected" in convert.audio_note.text()

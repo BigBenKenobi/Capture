@@ -47,7 +47,7 @@ from ..settings.paths import default_capture_root
 from ..notifications import Event, NotificationSettings, Notifier, default_backends
 from .background_checks import BackgroundChecks
 from .calibrate_tab import CalibrateTab
-from .convert_tab import ConvertTab
+from .conversion_tab import ConvertTab
 from .edit_tab import EditTab
 from .end_of_tape_control import EndOfTapeControl
 from .library_tab import LibraryTab

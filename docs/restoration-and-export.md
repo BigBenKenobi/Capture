@@ -119,9 +119,9 @@ at low priority.
 
 ## Records
 
-Beside each output: `<output>.recipe.json` (recipe with any loudness
+Beside each output: `<name>.convert.json` (recipe with any loudness
 measurement, exact commands, FFmpeg version and build, source identity,
-validation report) and `<output>.log`. The record is also appended to
+validation report) and `<name>.convert.log`. The record is also appended to
 `reports/conversion-history.json` in the recording's folder.
 `runner.spec_from_record` rebuilds the job to reproduce an output.
 
