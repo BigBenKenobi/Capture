@@ -45,6 +45,9 @@ log = logging.getLogger("capture.ui")
 STOP_AFTER = [("Until I press Stop", 0), ("1 hour", 3600), ("2 hours (E-120)", 7200),
               ("3 hours (E-180)", 10800), ("4 hours (E-240)", 14400), ("Custom…", -1)]
 INPUTS = [("Composite", 0), ("S-Video", 1)]
+# The test signal is the engine's generated PAL source: it exercises the whole recording
+# path without hardware. Its recordings are marked synthetic and are never tape evidence.
+SOURCES = [("USB-Live2", "usb-live2"), ("Test signal (no hardware)", "synthetic")]
 FIELD_ORDERS = [("Bottom field first (BFF)", "bff"), ("Top field first (TFF)", "tff")]
 
 
@@ -86,26 +89,36 @@ MASTER_BYTES_PER_SECOND = 3.2e6  # Measured: 5.78 GB per 30 min of PAL FFV1 + PC
 class IdlePreview:
     """Preview and meters while not recording. Never writes a file."""
 
-    def __init__(self, video, audio, input_index, parity, bridge):
+    def __init__(self, video, audio, input_index, parity, bridge, synthetic=False):
         self.bridge = bridge
         self.done = threading.Event()
+        command = ["ffmpeg", "-hide_banner", "-nostats", "-loglevel", "error", "-nostdin"]
+        if synthetic:
+            command += ["-re", "-f", "lavfi", "-i", preview.SIGNAL]
+            sound = "0:a"
+        else:
+            command += ["-thread_queue_size", "128", "-f", "v4l2", "-standard", "PAL", "-channel", str(input_index),
+                        "-input_format", "yuyv422", "-video_size", "720x576", "-i", video,
+                        "-thread_queue_size", "128", "-f", "alsa", "-sample_rate", "48000", "-ch_layout", "stereo",
+                        "-i", audio]
+            sound = "1:a"
         read, write = os.pipe()
         self.meter = read
-        command = ["ffmpeg", "-hide_banner", "-nostats", "-loglevel", "error", "-nostdin",
-                   "-thread_queue_size", "128", "-f", "v4l2", "-standard", "PAL", "-channel", str(input_index),
-                   "-input_format", "yuyv422", "-video_size", "720x576", "-i", video,
-                   "-thread_queue_size", "128", "-f", "alsa", "-sample_rate", "48000", "-ch_layout", "stereo",
-                   "-i", audio,
-                   "-filter_complex",
+        command += ["-filter_complex",
                    f"[0:v]setsar=16/15,{preview.preview_filter(parity, 0)}[screen];"
-                   f"[1:a]aresample={hardware.METER_RATE},aformat=sample_fmts=s16:channel_layouts=stereo[meter]",
+                   f"[{sound}]aresample={hardware.METER_RATE},aformat=sample_fmts=s16:channel_layouts=stereo[meter]",
                    "-map", "[screen]", "-c:v", "rawvideo", "-f", "fifo", "-fifo_format", "rawvideo",
                    "-queue_size", "2", "-drop_pkts_on_overflow", "1", "pipe:1",
                    "-map", "[meter]", "-c:a", "pcm_s16le", "-f", "fifo", "-fifo_format", "s16le",
                    "-queue_size", "16", "-drop_pkts_on_overflow", "1", f"pipe:{write}"]
-        self.process = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                                        pass_fds=(write,), start_new_session=True)
-        os.close(write)
+        try:
+            self.process = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                            pass_fds=(write,), start_new_session=True)
+        except OSError:
+            os.close(read)  # e.g. FFmpeg is not installed: leave nothing open behind the error
+            raise
+        finally:
+            os.close(write)
         self.thread = threading.Thread(target=self.run, daemon=True)
         self.thread.start()
 
@@ -122,13 +135,23 @@ class IdlePreview:
                 elif fd == video:
                     buffer.extend(chunk)
                     while len(buffer) >= preview.RGB_BYTES:
-                        self.bridge.frame.emit(bytes(buffer[:preview.RGB_BYTES]))
+                        if not self.emit(self.bridge.frame, bytes(buffer[:preview.RGB_BYTES])):
+                            return
                         del buffer[:preview.RGB_BYTES]
-                else:
-                    self.bridge.audio.emit(chunk)
+                elif not self.emit(self.bridge.audio, chunk):
+                    return
         if not self.done.is_set():
             error = self.process.stderr.read().decode(errors="replace").strip()
-            self.bridge.preview_failed.emit(error.splitlines()[-1] if error else "Preview stopped.")
+            self.emit(self.bridge.preview_failed, error.splitlines()[-1] if error else "Preview stopped.")
+
+    @staticmethod
+    def emit(signal, value):
+        """Emit to the window; False once the window has gone (it is closing)."""
+        try:
+            signal.emit(value)
+        except RuntimeError:
+            return False
+        return True
 
     def close(self):
         """Release the device; the recorder needs it exclusively."""
@@ -329,6 +352,7 @@ class RecordTab(QWidget):
         self.settings = settings
         self.bridge = Bridge()
         self.idle = None
+        self.closing = False
         self.recorder = None
         self.started = None
         self.output = None
@@ -358,6 +382,14 @@ class RecordTab(QWidget):
         self.custom.setVisible(False)
         self.stop_after.currentIndexChanged.connect(
             lambda: self.custom.setVisible(self.stop_after.currentData() == -1))
+        self.source = QComboBox()
+        for label, value in SOURCES:
+            self.source.addItem(label, value)
+        self.source.setToolTip("The test signal records generated colour bars and tones, to try Capture "
+                               "without a capture device. It is not a tape recording.")
+        wanted = os.environ.get("CAPTURE_SOURCE") or settings.value("source", "usb-live2")
+        self.source.setCurrentIndex(max(0, self.source.findData(wanted)))
+        self.source.currentIndexChanged.connect(self.source_changed)
         self.input = QComboBox()
         for label, index in INPUTS:
             self.input.addItem(label, index)
@@ -374,6 +406,7 @@ class RecordTab(QWidget):
         timer_row.addWidget(self.stop_after, 1)
         timer_row.addWidget(self.custom)
         form.addRow("Stop after", timer_row)
+        form.addRow("Source", self.source)
         form.addRow("Input", self.input)
         form.addRow("Preview fields", self.field)
 
@@ -465,6 +498,15 @@ class RecordTab(QWidget):
             self.show_folder()
             self.refresh_disk()
 
+    @property
+    def synthetic(self):
+        return self.source.currentData() == "synthetic"
+
+    def source_changed(self):
+        self.settings.setValue("source", self.source.currentData())
+        self.input.setEnabled(not self.synthetic and self.state == "idle")
+        self.restart_idle()
+
     def stop_seconds(self):
         value = self.stop_after.currentData()
         return self.custom.value() * 60 if value == -1 else value
@@ -472,8 +514,9 @@ class RecordTab(QWidget):
     def set_state(self, state):
         self.state = state
         recording = state in ("starting", "recording", "stopping", "checking")
-        for widget in (self.tape, self.folder, self.stop_after, self.custom, self.input, self.field):
+        for widget in (self.tape, self.folder, self.stop_after, self.custom, self.source, self.input, self.field):
             widget.setEnabled(not recording)
+        self.input.setEnabled(not recording and not self.synthetic)
         self.button.setEnabled(state in ("idle", "recording"))
         self.button.setText({"recording": "■  Stop", "stopping": "Finishing…", "checking": "Checking…",
                              "starting": "Starting…"}.get(state, "●  Record"))
@@ -483,23 +526,28 @@ class RecordTab(QWidget):
 
     # -- idle preview
     def restart_idle(self):
-        if self.state != "idle":
+        if self.state != "idle" or self.closing:
             return
         if self.idle:
             self.idle.close()
             self.idle = None
-        self.video, self.audio = find_devices()
-        if not self.video or not self.audio:
-            self.device_label.setText("USB-Live2 not found")
-            self.set_light("#ef5350", "No capture device")
-            self.view.clear_frame("Plug in the USB-Live2")
-            QTimer.singleShot(3000, self.restart_idle)
-            return
-        self.device_label.setText(f"USB-Live2 · {self.input.currentText()} · PAL 576i")
-        self.set_light("#66bb6a", "Preview")
+        if self.synthetic:
+            self.video = self.audio = None
+            self.device_label.setText("Test signal · PAL 576i")
+            self.set_light("#ffa726", "Test signal (not a tape)")
+        else:
+            self.video, self.audio = find_devices()
+            if not self.video or not self.audio:
+                self.device_label.setText("USB-Live2 not found")
+                self.set_light("#ef5350", "No capture device")
+                self.view.clear_frame("Plug in the USB-Live2")
+                QTimer.singleShot(3000, self.restart_idle)
+                return
+            self.device_label.setText(f"USB-Live2 · {self.input.currentText()} · PAL 576i")
+            self.set_light("#66bb6a", "Preview")
         try:
             self.idle = IdlePreview(self.video, self.audio, self.input.currentData(), self.field.currentData(),
-                                    self.bridge)
+                                    self.bridge, synthetic=self.synthetic)
         except OSError as error:
             self.preview_failed(str(error))
 
@@ -532,7 +580,17 @@ class RecordTab(QWidget):
             output = self.root / f"{slug(name)}-{stamp}-{suffix}"
             suffix += 1
         self.duration = self.stop_seconds()
-        if self.duration and shutil.disk_usage(self.root).free < self.duration * MASTER_BYTES_PER_SECOND * 1.1:
+        if not self.synthetic and (not self.video or not self.audio):
+            self.result.setText("<b>No capture device.</b> Plug in the USB-Live2, or choose the test signal as the "
+                                "source to try Capture without it.")
+            return
+        try:
+            # The folder may not exist yet; measure the nearest existing parent.
+            free = shutil.disk_usage(next(path for path in (self.root, *self.root.parents) if path.exists())).free
+        except (OSError, StopIteration) as error:
+            self.result.setText(f"<b>Cannot use this folder.</b><br>{self.root}<br>{error}")
+            return
+        if self.duration and free < self.duration * MASTER_BYTES_PER_SECOND * 1.1:
             answer = QMessageBox.warning(self, "Not enough disk space",
                                          f"{self.stop_after.currentText()} needs about "
                                          f"{human_bytes(self.duration * MASTER_BYTES_PER_SECOND)}. Record anyway?",
@@ -551,10 +609,18 @@ class RecordTab(QWidget):
         self.set_light("#ef5350", "REC")
         args = Namespace(list_devices=False, video=self.video, audio=self.audio, input=self.input.currentData(),
                          field_order=self.field.currentData(), output=output, duration=self.duration,
-                         stall_after=0, stall_every=60, headless=True, synthetic=False, review_clips=False,
+                         stall_after=0, stall_every=60, headless=True, synthetic=self.synthetic, review_clips=False,
                          meter=True)
-        (output.parent).mkdir(parents=True, exist_ok=True)
+        try:
+            (output.parent).mkdir(parents=True, exist_ok=True)
+        except OSError as error:
+            self.result.setText(f"<b>Cannot create the recordings folder.</b><br>{error}")
+            self.set_state("idle")
+            self.restart_idle()
+            return
         self.tape_info = {"tape": name, "started": datetime.now().isoformat(timespec="seconds")}
+        if self.synthetic:
+            self.tape_info["synthetic"] = True
         self.started = time.monotonic()
         self.recorder = Recorder(args, self.bridge)
 
@@ -599,6 +665,8 @@ class RecordTab(QWidget):
             integrity = IntegrityState.FAILED  # e.g. the recorder could not start
         if integrity is IntegrityState.PASSED:
             text = "<b style='color:#66bb6a'>✔ Saved and checked.</b>"
+            if self.tape_info.get("synthetic"):
+                text += " Test signal, not a tape."
             if state.recording is RecordingState.STOPPED_EARLY:
                 text += " Stopped before the timer."
             elif state.recording is RecordingState.INTERRUPTED:
@@ -643,6 +711,7 @@ class RecordTab(QWidget):
         return self.state != "idle"
 
     def shutdown(self):
+        self.closing = True  # no more preview restarts from pending timers
         if self.idle:
             self.idle.close()
             self.idle = None

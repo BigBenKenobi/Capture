@@ -547,6 +547,8 @@ class ConvertTab(QWidget):
         self.process.finished.connect(self.job_finished)
         self.clock = time.monotonic
         job.started = self.clock()
+        # Only ever remove an output this job created; FFmpeg's -n refuses to overwrite.
+        job.created_output = not job.output.exists()
         job.command = command
         log.info("Conversion started: %s -> %s", job.source, job.output)
         self.process.start()
@@ -577,10 +579,12 @@ class ConvertTab(QWidget):
             job.state, job.progress = "Done", 100
         elif not self.running:
             job.state, job.progress = "Waiting", 0  # Start queue redoes it.
-            job.output.unlink(missing_ok=True)
+            if getattr(job, "created_output", False):
+                job.output.unlink(missing_ok=True)
         else:
             job.state = "Failed: " + (error.splitlines()[-1] if error else f"exit {code}")
-            job.output.unlink(missing_ok=True)
+            if getattr(job, "created_output", False):
+                job.output.unlink(missing_ok=True)
         job.eta = ""
         self.process = None
         self.current = None
