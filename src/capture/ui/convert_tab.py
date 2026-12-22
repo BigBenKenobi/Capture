@@ -2,6 +2,7 @@
 
 from dataclasses import asdict, dataclass, replace
 import json
+import logging
 from pathlib import Path
 import re
 import subprocess
@@ -9,7 +10,9 @@ import time
 
 from .. import __version__
 from ..metadata import schema
-from ..metadata.atomic import read_json, write_json_atomic
+from ..metadata.atomic import read_json, write_json_atomic, write_text_atomic
+
+log = logging.getLogger("capture.convert")
 
 # Each encoder: FFmpeg name, quality option, quality range, default, speed option and values.
 ENCODERS = {
@@ -544,6 +547,8 @@ class ConvertTab(QWidget):
         self.process.finished.connect(self.job_finished)
         self.clock = time.monotonic
         job.started = self.clock()
+        job.command = command
+        log.info("Conversion started: %s -> %s", job.source, job.output)
         self.process.start()
         self.refresh_queue()
 
@@ -565,6 +570,9 @@ class ConvertTab(QWidget):
     def job_finished(self, code, status):
         job = self.current
         error = bytes(self.process.readAllStandardError()).decode(errors="replace").strip()
+        outcome = ("completed" if code == 0 and status == QProcess.ExitStatus.NormalExit
+                   else "cancelled" if not self.running else "failed")
+        self.write_job_log(job, outcome, code, error)
         if code == 0 and status == QProcess.ExitStatus.NormalExit:
             job.state, job.progress = "Done", 100
         elif not self.running:
@@ -577,6 +585,20 @@ class ConvertTab(QWidget):
         self.process = None
         self.current = None
         self.next_job()
+
+    def write_job_log(self, job, outcome, code, error):
+        """Keep each conversion's command and FFmpeg messages beside its recipe, even when it fails."""
+        path = job.output.parent / f"{job.output.stem}.convert.log"
+        (log.info if outcome == "completed" else log.warning)(
+            "Conversion %s: %s (exit %s)%s", outcome, job.output, code,
+            f" — {error.splitlines()[-1]}" if error and outcome == "failed" else "")
+        try:
+            write_text_atomic(path, "\n".join([
+                f"Capture {__version__} conversion log", f"Finished: {time.strftime('%Y-%m-%dT%H:%M:%S%z')}",
+                f"Source: {job.source}", f"Output: {job.output}", f"Outcome: {outcome} (exit code {code})",
+                "Command: " + " ".join(map(str, getattr(job, "command", []))), "", "FFmpeg messages:", error, ""]))
+        except OSError as failure:
+            log.warning("Could not write %s: %s", path, failure)
 
     def busy(self):
         return self.running
