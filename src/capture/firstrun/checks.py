@@ -53,6 +53,7 @@ SYSTEM_TOOLS = {
 VIEWING_ENCODERS = (
     ("libx265", "H.265 viewing copies"),
     ("libx264", "H.264 viewing copies"),
+    ("libopenh264", "H.264 viewing copies where x264 is missing"),
     ("libsvtav1", "AV1 viewing copies"),
     ("hevc_nvenc", "fast H.265 on NVIDIA graphics cards"),
 )
@@ -234,12 +235,25 @@ def check_conversion_encoders(env: Environment) -> CheckResult:
     data = {"video": video, "audio": audio, "missing_filters": missing_filters}
     details = "Not available: " + (", ".join(absent + missing_filters) or "nothing")
     swap = (
-        "Fedora's own FFmpeg (ffmpeg-free) leaves out the H.264 and H.265 encoders. To make copies that "
-        "televisions and phones play, enable RPM Fusion and run:  sudo dnf install libavcodec-freeworld  "
+        "Fedora's own FFmpeg (ffmpeg-free) leaves out the x264 and x265 encoders. To add them, enable "
+        "RPM Fusion and run:  sudo dnf install libavcodec-freeworld  "
         "This adds the encoders beside the FFmpeg you already have and replaces nothing."
     )
     software = [name for name in video if name != "hevc_nvenc"]
     compatible = [name for name in software if name in ("libx264", "libx265")]
+    if "libx264" in video and "libopenh264" not in encoders:
+        details = details.replace("libopenh264 (H.264 viewing copies where x264 is missing), ", "")
+    if not compatible and "libopenh264" in video and audio and not missing_filters:
+        return CheckResult(
+            "encoders",
+            title,
+            OK,
+            "H.264 viewing copies, which play almost anywhere, can be made with OpenH264. The files are "
+            "larger than x264 would make them, and H.265 is not available.",
+            action="Optional. " + swap,
+            details=details,
+            data=data,
+        )
     if not software or not audio or missing_filters:
         summary = (
             "Recording works, but this FFmpeg cannot make H.264, H.265 or AV1 viewing copies."

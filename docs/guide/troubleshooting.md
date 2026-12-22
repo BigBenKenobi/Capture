@@ -37,7 +37,7 @@ It checks the most common causes and says what to do about each.
 
 | Symptom | Try |
 |---|---|
-| H.264 or H.265 presets are unavailable | Fedora's `ffmpeg-free` does not include those encoders. Enable RPM Fusion, then `sudo dnf install libavcodec-freeworld` |
+| H.265 presets are unavailable, or H.264 copies are large | Fedora's `ffmpeg-free` has no x264 or x265 (H.264 uses OpenH264 instead). Enable RPM Fusion, then `sudo dnf install libavcodec-freeworld` |
 | Motion in a copy judders back and forth | The field order is wrong for that tape. Fix it on the Calibrate tab and make the copy again |
 | Sound is out of step in a copy | Measure it ([Audio synchronisation](audio-sync.md)) and make the copy again |
 | The picture looks squashed or stretched on a television | Use the "compatible 4:3 square-pixel" profile |

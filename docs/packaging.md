@@ -23,8 +23,8 @@ sudo dnf remove capture-vhs                                     # remove the pro
 (`ffmpeg-free` unless RPM Fusion's `ffmpeg` is already installed), `v4l-utils`, `alsa-utils`
 and `coreutils`. Capture then appears in the desktop's application list.
 
-Fedora's `ffmpeg-free` records and checks perfectly but cannot encode H.264 or H.265. To
-make those viewing copies, enable RPM Fusion and run
+Fedora's `ffmpeg-free` records and checks perfectly. It encodes H.264 with OpenH264 (larger
+files than x264) and cannot encode H.265. For x264 and x265, enable RPM Fusion and run
 `sudo dnf install libavcodec-freeworld`, which adds the encoders beside the FFmpeg already
 installed. (Replacing it with RPM Fusion's full build,
 `sudo dnf swap ffmpeg-free ffmpeg --allowerasing`, also works.) `capture setup-check` reads

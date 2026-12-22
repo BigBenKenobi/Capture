@@ -67,7 +67,8 @@ the tape, and back up.
 - Capture is installed from a downloaded RPM. Automatic updates through COPR are not set up
   yet.
 - No Flatpak.
-- Fedora's own FFmpeg cannot make H.264 or H.265 copies; that needs RPM Fusion's `libavcodec-freeworld` (or its full `ffmpeg`).
+- Fedora's own FFmpeg makes H.264 copies with OpenH264 (larger files than x264) and cannot make
+  H.265 copies. RPM Fusion's `libavcodec-freeworld` (or its full `ffmpeg`) adds x264 and x265.
 
 ## Design limits you should know about
 

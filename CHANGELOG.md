@@ -28,6 +28,8 @@ Work for v0.3 and later goes here.
 - H.264 export on stock Fedora: where FFmpeg has no x264, H.264 viewing copies are encoded
   with OpenH264 instead. The app names the encoder and the trade-off (bigger files) before
   queuing, and explains how to install x264/x265 from RPM Fusion. H.265 has no stand-in.
+- The setup check reports OpenH264 as able to make H.264 copies, and recommends RPM Fusion's
+  `libavcodec-freeworld` (which replaces nothing) for x264 and x265.
 - The Convert tab now runs on that engine (`capture.ui.conversion_tab`): export profiles,
   restoration presets with per-filter reset, before/after and split-screen preview, sound
   preview and clipping check, and a queue that survives closing the app, pauses while
