@@ -80,7 +80,13 @@ exclude = [
 # Incremental typing: modules are added to `files` as they gain annotations.
 python_version = "3.11"
 mypy_path = "src"
-files = ["src/capture/app.py", "src/capture/settings", "src/capture/metadata"]
+files = [
+    "src/capture/app.py",
+    "src/capture/settings",
+    "src/capture/metadata",
+    "src/capture/recording",
+    "src/capture/diagnostics",
+]
 follow_imports = "silent"
 ignore_missing_imports = true
 warn_unused_ignores = true

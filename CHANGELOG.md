@@ -42,8 +42,12 @@ development plan (v0.2 engineering foundation, v0.3 reliable recording, and so o
   and bookmarks; jump targets; reports as text, Markdown, CSV and JSON.
 - `docs/calibration.md`: the calibration and audio sync guide, including tolerances.
 - NumPy is now a dependency (`python3-numpy` on Fedora), used for picture and sound analysis.
+- Persistent rotating application log, per-conversion logs, crash reports for unhandled
+  exceptions on any thread, a "Copy technical details" button and an exportable diagnostic
+  report (`capture diagnostics`, and the Diagnostics menu in the window).
 
 ### Fixed
+- An unexpected error on the recorder thread left the window stuck in "recording".
 - An early stop is no longer recorded as a plain "pass". It is "stopped early" with its own
   integrity result. Sessions recorded before this change are reinterpreted when loaded;
   their files are unchanged.

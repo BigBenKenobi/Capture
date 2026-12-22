@@ -1,7 +1,11 @@
 # Archival integrity and capture provenance
 
-Plan sections 2.9 and 2.10. Both are standalone modules under `src/capture/`;
-they are not yet called by the recorder or the app window.
+Plan sections 2.9 and 2.10. The command-line recorder (`capture record`) calls
+both through `capture.recording.preservation`: provenance is saved before
+recording starts and completed after the post-capture check, and the master is
+checksummed after that check whatever its verdict. None of these steps can stop
+or fail a recording; a problem is reported as a warning. The app window does
+not call them yet.
 
 ## Two separate checks
 
@@ -71,6 +75,9 @@ in the same file are preserved. The session and its backup exchange events, so
 each holds the full history. A damaged history file is renamed aside, never
 deleted.
 
+After a backup or a backup check, the command line stores the archive state in
+`session.json` (and refreshes the backup's copy of that file).
+
 `archive_state(session)` reports `local_only`, `backup_pending`, `verified` or
 `verification_failed`. `backed_up` (copied but unverified) is never produced,
 because every copy is verified as it is written.
@@ -106,4 +113,5 @@ sessions did not save stay `null`.
 | Provenance collection with simulated sysfs/procfs, reconstruction | CLOUD | Passed (`tests/unit/test_provenance.py`) |
 | Backup to a real external drive, including unplugging mid-copy | LOCAL HARDWARE | Pending |
 | Provenance from the real USB-Live2 (USB identity, driver, ALSA card) | LOCAL HARDWARE | Pending |
-| Recorder and app window call these modules | CLOUD | Pending (after the package foundation lands) |
+| Command-line recorder saves provenance and checksums on a generated-signal capture | CLOUD | `tests/integration/test_capture_preservation.py` (runs in CI) |
+| App window calls these modules; backup and verify buttons | CLOUD | Pending |
