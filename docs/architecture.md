@@ -71,6 +71,59 @@ These are covered by the tests in `tests/integration/` and must not regress:
 - `hardware_verified` is always written as `false`. Automatic checks do not assert field
   order or physical audio sync.
 
+## Metadata, schema versions and the state model
+
+`capture.metadata` is standard library only and is shared by every part of the application.
+
+- **Atomic writes** (`metadata/atomic.py`). `write_json_atomic` writes a temporary file in
+  the same folder, fsyncs it, renames it over the target and fsyncs the folder. `read_json`
+  returns a default for a missing, empty or damaged file and never raises for bad content;
+  `read_json_checked` also says what was wrong. The engine's `write_json` now uses this.
+- **Schema versions** (`metadata/schema.py`). Every document carries an integer
+  `schema_version`. A document without one is legacy version 0. `upgrade()` migrates a copy
+  in memory; opening a session never rewrites its files. A document from a newer Capture is
+  loaded as far as it is understood and flagged. Current versions: session 1, tape 1,
+  verification report 1, conversion recipe 1.
+- **States** (`metadata/states.py`). Five independent states per recording:
+
+  | State | Values |
+  | --- | --- |
+  | Recording | recording, complete, stopped_early, interrupted, recovered |
+  | Integrity | pending, checking, passed, failed, inconclusive |
+  | Signal quality | unknown, clean, warnings, severe_problems |
+  | Physical sync | unverified, verified, correction_required |
+  | Archive | local_only, backup_pending, backed_up, verified, verification_failed |
+
+  They are stored in `session.json` under `state`, with a `history` of every change. An
+  interrupted recording can only become recovered: `SessionState.change()` refuses to
+  relabel it as complete. An intentional early stop is `stopped_early` and can still have
+  integrity `passed`. This replaces the baseline behaviour where the app wrote
+  `checks: "pass"` for an early stop while the report said `incomplete`.
+- **Loading** (`metadata/session.py`). `load_session(folder)` always returns a
+  `SessionRecord`. Problems (missing master, damaged JSON) are listed in `.problems`.
+  Sessions recorded before the state model have their states derived from `report.json`
+  each time; their files are not touched. A stored state of `recording` with no live
+  recorder is reported as `interrupted`, and an unfinished check as `pending`.
+- **Lifecycle** (`recording/lifecycle.py`). The command-line recorder and the app call
+  `new_session_document`, `recording_finished`, `checking_started` and `checking_finished`.
+  A state that cannot be written produces a warning and never stops a capture.
+
+How a finished capture is classified:
+
+| Report shows | Recording state |
+| --- | --- |
+| Clean exit, operator or timer stop, requested duration reached (or none requested) | complete |
+| Clean exit, operator stop before a requested duration | stopped_early |
+| No clean exit, terminate/kill escalation, or the engine stopped itself on a fault | interrupted |
+| No report at all | interrupted |
+
+| Report shows | Integrity |
+| --- | --- |
+| No verdict yet | pending |
+| Any recorded error | failed |
+| Verdict, no errors, audit results for both tracks | passed |
+| Verdict but no audit results, or the master is missing | inconclusive |
+
 ## Session files written today (layout 1)
 
 `master.mkv`, `session.json`, `report.json`, `tape.json` (app only), `source.framehash`,
