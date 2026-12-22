@@ -16,7 +16,7 @@ Status on 22 December 2026:
 | End-of-tape monitor | yes | passed | pending | pending |
 | Master scans and quality timeline model | yes | passed | pending | pending |
 | Calibrate tab (preview player, cue picking, timeline, profiles) | yes | passed (offscreen) | pending | pending |
-| End-of-tape controls on the Record tab | not yet | n/a | n/a | n/a |
+| End-of-tape controls on the Record tab | yes | passed (offscreen) | pending | pending |
 
 Generated clips prove that the tools measure correctly. They say nothing about a deck, a
 tape or the USB-Live2; those rows stay pending until they are run on the hardware.
@@ -173,13 +173,24 @@ A blank stretch is not assumed to be the end of the tape: a returning picture is
 a gap and resets everything. Blank sections stay in the master. Every decision is logged
 and appears on the quality timeline.
 
+On the Record tab, the "End of tape" row chooses between "Monitor only" and "Stop
+automatically" and sets how long the picture must stay blank. Fixed duration is the "Stop
+after" timer on the same tab. While recording, the app judges the live preview picture once
+a second. A suspected end of tape is shown under the row; in automatic mode a countdown
+appears with a "Keep recording" button that cancels the stop for that blank stretch. The
+stop itself is the same graceful stop as the Stop button. A preview that falls behind is
+not treated as lost signal, because the preview is separate from the capture. The decision
+log is saved as `end-of-tape-events.json` in the session (times are on the capture clock,
+so they are marked approximate) and appears on the timeline.
+
 ## Quality events and the timeline
 
-Events come from three places and are shown together:
+Events come from four places and are shown together:
 
 - `evidence/signal-events.json`: written while recording by the live detectors.
 - `quality-events.json`: written by `scan`, which examines the finished master. It makes a
   timeline available for recordings made before live detection existed.
+- `end-of-tape-events.json`: what the end-of-tape monitor decided while recording.
 - `bookmarks.json`: your own bookmarks.
 
 Each event has a kind, start, end, severity (info, warning, severe) and whether it is
