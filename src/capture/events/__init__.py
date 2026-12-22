@@ -73,6 +73,7 @@ DISTURBANCES = frozenset(
 
 EVIDENCE_FILE = "signal-events.json"
 ANALYSIS_FILE = "quality-events.json"
+MONITOR_FILE = "end-of-tape-events.json"
 BOOKMARK_FILE = "bookmarks.json"
 
 _KNOWN_FIELDS = ("id", "kind", "start", "end", "severity", "source", "confidence", "message", "detail")
@@ -294,6 +295,7 @@ class Timeline:
 
     - ``signal-events.json``: written live by the recording detectors.
     - ``quality-events.json``: written by the after-the-fact scans in ``capture.calibration.scan``.
+    - ``end-of-tape-events.json``: decisions the end-of-tape monitor made while recording.
     - ``bookmarks.json``: the person's own bookmarks. This is the only file the timeline writes.
     """
 
@@ -302,6 +304,7 @@ class Timeline:
         self.duration = duration
         self.detected = EventLog()
         self.analysed = EventLog()
+        self.monitored = EventLog()  # End-of-tape monitor decisions made while recording.
         self.bookmarks = EventLog(timebase="master")
         if self.session is not None:
             self.reload()
@@ -309,12 +312,13 @@ class Timeline:
     def reload(self) -> None:
         self.detected = EventLog.load(session_file(self.session, EVIDENCE_FILE))
         self.analysed = EventLog.load(session_file(self.session, ANALYSIS_FILE))
+        self.monitored = EventLog.load(session_file(self.session, MONITOR_FILE))
         self.bookmarks = EventLog.load(self.session / BOOKMARK_FILE)
         self.bookmarks.timebase = "master"
 
     @property
     def problems(self) -> list[str]:
-        return self.detected.problems + self.analysed.problems + self.bookmarks.problems
+        return self.detected.problems + self.analysed.problems + self.monitored.problems + self.bookmarks.problems
 
     @property
     def approximate(self) -> bool:
@@ -326,7 +330,7 @@ class Timeline:
         floor = SEVERITIES.index(minimum_severity)
         merged = [
             event
-            for log in (self.detected, self.analysed, self.bookmarks)
+            for log in (self.detected, self.analysed, self.monitored, self.bookmarks)
             for event in log
             if (wanted is None or event.kind in wanted)
             and (event.kind == "bookmark" or SEVERITIES.index(event.severity) >= floor)
