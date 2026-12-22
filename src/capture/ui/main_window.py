@@ -44,6 +44,7 @@ from ..notifications import Event, NotificationSettings, Notifier, default_backe
 from .convert_tab import ConvertTab
 from .edit_tab import EditTab
 from .library_tab import LibraryTab
+from .queue_tab import QueueTab
 
 RESOURCES = Path(__file__).resolve().parents[1] / "resources"
 log = logging.getLogger("capture.ui")
@@ -750,6 +751,8 @@ class MainWindow(QMainWindow):
         tabs = QTabWidget()
         self.record = RecordTab(self.settings)
         tabs.addTab(self.record, "Record")
+        self.queue = QueueTab(self.record)
+        tabs.addTab(self.queue, "Queue")
         self.convert = ConvertTab(self.settings, lambda: self.record.root)
         self.record.recorded.connect(self.convert.recorded)
         tabs.addTab(self.convert, "Convert")
