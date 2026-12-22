@@ -448,7 +448,7 @@ class QueueTab(QWidget):
 
     # ------------------------------------------------------- after recording
     def set_converter(self, converter) -> None:
-        """``converter`` is the Convert tab: ``recorded(folder, passed)``, ``auto`` and its list of jobs."""
+        """``converter`` is the Convert tab: ``queue_recording(folder, start)`` and its list of jobs."""
         self.converter = converter
 
     def start_backup(self) -> None:
@@ -577,11 +577,8 @@ class QueueTab(QWidget):
             if not job["master_exists"]:
                 batch.set_step(job["item_id"], "conversion", "failed", "the master file is missing")
                 continue
-            made = self.queue_copy(converter, Path(job["session"]))
+            made, reason = self.queue_copy(converter, Path(job["session"]))
             if made is None:
-                # The Convert tab says why on its status line (for example an unknown field order).
-                status = getattr(converter, "queue_status", None)
-                reason = status.text().strip() if status is not None and hasattr(status, "text") else ""
                 batch.set_step(
                     job["item_id"],
                     "conversion",
@@ -607,20 +604,16 @@ class QueueTab(QWidget):
         jobs = converter.jobs
         return list(jobs() if callable(jobs) else jobs)
 
-    def queue_copy(self, converter, folder: Path):
-        """Queue one viewing copy exactly as the Convert tab does after a recording (same settings, the
-        recording's own field order).  Returns the new job, or None when the tab refused it."""
-        before = self.converter_jobs(converter)
-        auto = converter.auto
-        was, blocked = auto.isChecked(), auto.blockSignals(True)
+    @staticmethod
+    def queue_copy(converter, folder: Path):
+        """Queue one viewing copy with the Convert tab's current settings and the recording's own field
+        order.  Returns ``(job, "")``, or ``(None, reason)`` when the tab refused it."""
         try:
-            auto.setChecked(True)
-            converter.recorded(str(folder), True)
-        finally:
-            auto.setChecked(was)
-            auto.blockSignals(blocked)
-        new = [job for job in self.converter_jobs(converter) if not any(job is old for old in before)]
-        return new[-1] if new else None
+            job, reason = converter.queue_recording(str(folder), start=True)
+        except Exception as error:  # noqa: BLE001 - one tape's failure must not stop the others
+            log.warning("Could not queue a viewing copy of %s: %s", folder, error)
+            return None, str(error) or type(error).__name__
+        return job, str(reason or "")
 
     def poll_copies(self) -> None:
         if self.batch is None or self.converter is None:
