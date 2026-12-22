@@ -119,9 +119,45 @@ def _run(command: list[str]) -> str:
     return subprocess.run(command, capture_output=True, text=True, timeout=30, check=True).stdout
 
 
-def detect(tools: Tools | None = None) -> Capabilities:
-    """Ask FFmpeg what it supports.  Never raises: problems are returned in ``error``."""
+_DETECTED: dict[tuple, Capabilities] = {}
+
+
+def _identity(program: str) -> tuple:
+    """Which file a program name runs right now, so a replaced or upgraded FFmpeg is asked again."""
+    path = shutil.which(program)
+    if not path:
+        return (program, None)
+    try:
+        status = os.stat(path)
+    except OSError:
+        return (program, path)
+    return (program, os.path.realpath(path), status.st_mtime_ns, status.st_size)
+
+
+def forget() -> None:
+    """Drop the remembered answers (for tests, and after FFmpeg is changed while the app runs)."""
+    _DETECTED.clear()
+
+
+def detect(tools: Tools | None = None, *, refresh: bool = False) -> Capabilities:
+    """Ask FFmpeg what it supports.  Never raises: problems are returned in ``error``.
+
+    FFmpeg is launched three times, which can take seconds, so a working answer is
+    remembered for the rest of the process and reused for the same program files.
+    Failures are never remembered.
+    """
     tools = tools or Tools.from_environment()
+    key = (_identity(tools.ffmpeg), _identity(tools.ffprobe))
+    if refresh or key not in _DETECTED:
+        found = _detect(tools)
+        if found.error:
+            _DETECTED.pop(key, None)
+            return found
+        _DETECTED[key] = found
+    return _DETECTED[key]
+
+
+def _detect(tools: Tools) -> Capabilities:
     if not shutil.which(tools.ffmpeg):
         return Capabilities(error=f"FFmpeg was not found ({tools.ffmpeg}). Install FFmpeg to convert recordings.")
     if not shutil.which(tools.ffprobe):
