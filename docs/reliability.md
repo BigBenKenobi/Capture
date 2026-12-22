@@ -13,12 +13,12 @@ A synthetic pass is not hardware verification.
 
 | Plan section | Built | Synthetic tests | Connected to the recorder and window | Hardware |
 | --- | --- | --- | --- | --- |
-| 2.1 Health numbers | `capture.reliability.health` | pass | not yet | pending |
-| 2.2 Signal-loss events | `capture.reliability.signal_events` | pass | not yet | pending |
-| 2.3 Device presence, identity, continuation parts | `capture.reliability.device` | pass | not yet | pending |
-| 2.4 Disk-space protection | `capture.reliability.disk` | pass | not yet | pending |
-| 2.5 Crash recovery | `capture.recovery` | pass | usable now from the command line | pending |
-| 2.6 Suspend inhibition | `capture.reliability.inhibit` | pass (stand-in for `systemd-inhibit`) | not yet | pending |
+| 2.1 Health numbers | `capture.reliability.health` | pass | yes: Status panel while recording | pending |
+| 2.2 Signal-loss events | `capture.reliability.signal_events` | pass | yes: live warnings, saved with the session | pending |
+| 2.3 Device presence, identity, continuation parts | `capture.reliability.device` | pass | presence and identity yes; continuation parts not yet | pending |
+| 2.4 Disk-space protection | `capture.reliability.disk` | pass | yes: check before recording, safe stop during | pending |
+| 2.5 Crash recovery | `capture.recovery` | pass | yes: found at startup, Recover button, and the command line | pending |
+| 2.6 Suspend inhibition | `capture.reliability.inhibit` | pass (stand-in for `systemd-inhibit`) | yes: held for each recording | pending |
 | 2.7 Background verification queue | `capture.reliability.jobs` | pass | not yet | pending |
 | 2.8 Workload management | `capture.reliability.workload` | pass | not yet | pending |
 | 2.11 Failure-injection matrix | `tests/reliability/` | pass, 12 of 12 rows | n/a | pending |
@@ -28,18 +28,21 @@ A synthetic pass is not hardware verification.
 recorder already provides (preview frame, meter audio, status) and drives the marker, suspend lock, disk
 monitor, signal events, health numbers and device check from them, so the engine does not change. Two
 tests run it against the real recorder with generated input (they need FFmpeg 7.1 or newer, so they run in
-CI). The app window does not create a guard yet.
+CI). The app window creates one for every recording; `tests/gui/test_reliability_window.py` records the
+test signal through the window and checks the live numbers, the marker, and a low-disk stop.
 
 One line of the engine changed for this: the master observer now writes `packets.jsonl` line by line.
 With Python 3.15's larger default buffer the file was only written every 128 KiB (about every 12 seconds),
 which made the live numbers lag and would have lost the last seconds of packet evidence in a crash. What
 is written is unchanged.
 
-"Not yet connected" means the module is complete and tested on its own, but the recorder does not call
-it yet. That step waits for the engine refactor so that the proven capture code is changed once, in a
-small reviewable pull request. Not built at all yet: the health dashboard widgets, the device picker and
-device test function (2.3), and the simultaneous recording-plus-verification and recording-plus-conversion
-load tests (2.8), which need the connected recorder.
+Still to connect or build: the background verification queue and workload governor (verification still
+runs straight after each recording), continuation as a new part after a disconnection, the device picker
+and device test function (2.3), a display-awake setting, and the recording-plus-verification and
+recording-plus-conversion load tests (2.8).
+
+A stop forced by low disk space or a vanished drive is stored as an **interrupted** recording, not a
+normal end, even though the master is finalised cleanly and can pass its check.
 
 All modules use the Python standard library only.
 
