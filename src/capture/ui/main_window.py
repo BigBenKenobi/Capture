@@ -10,6 +10,7 @@ tests turned off, and adds a live preview while idle, level meters and disk spac
 from argparse import Namespace
 from array import array
 from datetime import datetime
+import html
 import logging
 import math
 import os
@@ -36,8 +37,9 @@ from ..engine import hardware_capture as hardware
 from ..engine import preview_check as preview
 from ..metadata.session import load_session
 from ..metadata.states import IntegrityState, RecordingState
-from ..recording import lifecycle
+from ..recording import lifecycle, preservation
 from ..settings.paths import default_capture_root
+from .archive_actions import ArchiveActions
 from .convert_tab import ConvertTab
 
 RESOURCES = Path(__file__).resolve().parents[1] / "resources"
@@ -186,6 +188,8 @@ class Recorder:
             hardware.write_json(args.output / "session.json", lifecycle.new_session_document({
                 "arguments": vars(args), "wallclock_origin": origin, "command": command, "devices": devices,
                 "synthetic": args.synthetic, "hardware_verified": False, "app": "capture_app"}))
+            # Versions, device identity and settings, saved first so an interrupted capture keeps them.
+            notes = [preservation.capture_started(args.output, command, args, origin)]
             self.bridge.phase.emit("recording")
             report = lifecycle.stamp_report(hardware.record(args, origin, command, ui=self, stop=self.stop))
             hardware.write_json(args.output / "report.json", report)
@@ -194,6 +198,9 @@ class Recorder:
             self.bridge.phase.emit("checking")
             hardware.validate_session(args, origin, report)
             lifecycle.checking_finished(args.output, report)
+            # Archival checksums are separate from the capture audit and never change its verdict.
+            notes += preservation.capture_checked(args.output, report, origin)
+            report["preservation_warnings"] = [note for note in notes if note]
         except (RuntimeError, OSError, ValueError, subprocess.SubprocessError) as error:
             log.error("Recording failed: %s", error)
             report.setdefault("errors", []).append(str(error))
@@ -614,6 +621,8 @@ class RecordTab(QWidget):
         else:
             text = (f"<b style='color:#ffa726'>⚠ {integrity.label}.</b> "
                     "The recording is saved but has not been verified.")
+        for note in report.get("preservation_warnings", []):
+            text += f"<br><span style='color:#ffa726'>⚠ {html.escape(note)}</span>"
         self.result.setText(text)
         self.last_report = report
         self.open_folder.setVisible(exists)
@@ -672,6 +681,8 @@ class LibraryTab(QWidget):
         layout = QVBoxLayout(self)
         layout.addWidget(self.list)
         layout.addLayout(buttons)
+        self.archive = ArchiveActions(self, getattr(record, "settings", None))
+        layout.addWidget(self.archive)
         record.recorded.connect(lambda *_: self.refresh())
         self.refresh()
 
@@ -689,7 +700,7 @@ class LibraryTab(QWidget):
             colour = {IntegrityState.PASSED: "#66bb6a", IntegrityState.FAILED: "#ef5350"}.get(integrity, "#9a9ca3")
             if session.state.was_interrupted and integrity is not IntegrityState.FAILED:
                 colour = "#ffa726"
-            verdict = session.state.summary()
+            verdict = f"{session.state.summary()}  ·  {session.state.archive.label}"
             if session.problems:
                 verdict += "  ·  ⚠ " + "; ".join(session.problems)
             size = human_bytes((path / "master.mkv").stat().st_size)
@@ -821,6 +832,7 @@ class MainWindow(QMainWindow):
             return
         self.record.shutdown()
         self.convert.shutdown()
+        self.library.archive.shutdown()  # A partly written backup file is removed; finished ones stay.
         event.accept()
 
 
