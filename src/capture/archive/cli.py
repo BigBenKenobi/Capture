@@ -1,9 +1,9 @@
 """Command line for archival checksums, verification and verified backups.
 
-    python -m capture.archive checksum SESSION...
-    python -m capture.archive verify SESSION... [--backup DIR] [--older-than DAYS]
-    python -m capture.archive backup SESSION... --to DIR [--repair]
-    python -m capture.archive status SESSION...
+    capture archive checksum SESSION...
+    capture archive verify SESSION... [--backup DIR] [--older-than DAYS]
+    capture archive backup SESSION... --to DIR [--repair]
+    capture archive status SESSION...
 
 Use ``--library DIR`` in place of session paths to act on every session in a
 recordings folder. Exit status: 0 everything passed, 1 an integrity problem
@@ -31,7 +31,7 @@ OK, INTEGRITY, OPERATIONAL = 0, 1, 2
 
 def _parser():
     parser = argparse.ArgumentParser(
-        prog="python -m capture.archive", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+        prog="capture archive", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )
     commands = parser.add_subparsers(dest="command", required=True)
 
