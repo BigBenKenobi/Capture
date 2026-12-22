@@ -189,7 +189,8 @@ signal was lost, and `automatic_checks` becomes `signal_loss`, never `pass`. The
 Not yet confirmed on the hardware: that a re-run of the composite-lead test now ends in this outcome, and
 that the 2 second margin suits real tape dropouts. On the hardware recording the seven gaps were at most
 0.6 s before a blue-screen event began and 0.15 s after one ended, and summed to 144 ms of the 206 ms video
-clock error; the rest built up while the device had no signal.
+clock error. Where the other 62 ms built up has not been measured; the likely place is while the device
+had no signal, and the re-run of the check on that recording will show it (`drift_while_lost_seconds`).
 
 ## Health numbers
 
