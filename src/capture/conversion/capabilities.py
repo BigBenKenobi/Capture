@@ -7,11 +7,11 @@ in plain language before any work starts.
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
 import os
 import re
 import shutil
 import subprocess
+from dataclasses import dataclass, field
 
 from capture.conversion.recipe import AUDIO_ENCODERS, VIDEO_ENCODERS, Recipe
 
@@ -27,9 +27,12 @@ class Tools:
     vspipe: str = "vspipe"
 
     @classmethod
-    def from_environment(cls) -> "Tools":
-        return cls(os.environ.get("CAPTURE_FFMPEG", "ffmpeg"), os.environ.get("CAPTURE_FFPROBE", "ffprobe"),
-                   os.environ.get("CAPTURE_VSPIPE", "vspipe"))
+    def from_environment(cls) -> Tools:
+        return cls(
+            os.environ.get("CAPTURE_FFMPEG", "ffmpeg"),
+            os.environ.get("CAPTURE_FFPROBE", "ffprobe"),
+            os.environ.get("CAPTURE_VSPIPE", "vspipe"),
+        )
 
 
 @dataclass(frozen=True)
@@ -88,5 +91,10 @@ def detect(tools: Tools | None = None) -> Capabilities:
     configuration = next((line for line in lines if line.startswith("configuration:")), "")
     encoder_names = frozenset(re.findall(r"^\s[VAS][A-Z.]{5}\s+(\S+)", encoders, flags=re.M))
     filter_names = frozenset(re.findall(r"^\s[T.][S.][C.]?\s+(\S+)\s+\S+->\S+", filters, flags=re.M))
-    return Capabilities(version_text=lines[0] if lines else "", version=parse_version(version_text),
-                        configuration=configuration, encoders=encoder_names, filters=filter_names)
+    return Capabilities(
+        version_text=lines[0] if lines else "",
+        version=parse_version(version_text),
+        configuration=configuration,
+        encoders=encoder_names,
+        filters=filter_names,
+    )

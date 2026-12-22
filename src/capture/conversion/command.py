@@ -11,11 +11,11 @@ file and FFmpeg is told (``-n``) never to overwrite.
 
 from __future__ import annotations
 
+import json
+import subprocess
 from dataclasses import dataclass, field
 from fractions import Fraction
-import json
 from pathlib import Path
-import subprocess
 
 from capture.conversion.capabilities import Tools
 from capture.conversion.colour import ColourTags, Geometry, output_geometry
@@ -88,12 +88,18 @@ def _float(text, default=0.0) -> float:
 def probe_json(path: Path | str, tools: Tools | None = None) -> dict:
     tools = tools or Tools.from_environment()
     try:
-        output = subprocess.run([tools.ffprobe, "-v", "error", "-show_format", "-show_streams", "-show_chapters",
-                                 "-of", "json", str(path)], capture_output=True, text=True, timeout=60, check=True)
+        output = subprocess.run(
+            [tools.ffprobe, "-v", "error", "-show_format", "-show_streams", "-show_chapters", "-of", "json", str(path)],
+            capture_output=True,
+            text=True,
+            timeout=60,
+            check=True,
+        )
         return json.loads(output.stdout)
     except subprocess.CalledProcessError as error:
         detail = (error.stderr or "").strip().splitlines()
-        raise ConversionError(f"{Path(path).name} could not be read: {detail[-1] if detail else 'ffprobe failed'}")
+        reason = detail[-1] if detail else "ffprobe failed"
+        raise ConversionError(f"{Path(path).name} could not be read: {reason}") from error
     except (OSError, subprocess.SubprocessError, ValueError) as error:
         raise ConversionError(f"{Path(path).name} could not be read: {error}") from error
 
@@ -111,15 +117,22 @@ def probe_source(path: Path | str, tools: Tools | None = None) -> SourceProbe:
         raise ConversionError(f"{Path(path).name} has no finalised duration; it may be an interrupted recording.")
     origin = _float(container.get("start_time"))
     return SourceProbe(
-        duration=duration, width=int(video.get("width", 0)), height=int(video.get("height", 0)),
-        pix_fmt=video.get("pix_fmt", ""), sar=_fraction(video.get("sample_aspect_ratio")),
+        duration=duration,
+        width=int(video.get("width", 0)),
+        height=int(video.get("height", 0)),
+        pix_fmt=video.get("pix_fmt", ""),
+        sar=_fraction(video.get("sample_aspect_ratio")),
         frame_rate=_fraction(video.get("avg_frame_rate")) or _fraction(video.get("r_frame_rate"), Fraction(25)),
-        video_codec=video.get("codec_name", ""), field_order=video.get("field_order", "unknown"),
+        video_codec=video.get("codec_name", ""),
+        field_order=video.get("field_order", "unknown"),
         colour={key: video.get(key) for key in ("color_primaries", "color_transfer", "color_space", "color_range")},
-        has_audio=audio is not None, audio_codec=(audio or {}).get("codec_name", ""),
-        sample_rate=int(_float((audio or {}).get("sample_rate"))), channels=int((audio or {}).get("channels", 0)),
+        has_audio=audio is not None,
+        audio_codec=(audio or {}).get("codec_name", ""),
+        sample_rate=int(_float((audio or {}).get("sample_rate"))),
+        channels=int((audio or {}).get("channels", 0)),
         video_start=_float(video.get("start_time")) - origin,
-        audio_start=_float((audio or {}).get("start_time")) - origin)
+        audio_start=_float((audio or {}).get("start_time")) - origin,
+    )
 
 
 @dataclass(frozen=True)
@@ -160,9 +173,12 @@ class Plan:
 
     def describe(self) -> dict:
         """The plan as plain data, for the conversion record."""
-        return {"commands": [list(command) for command in self.commands],
-                "video_filters": [{"stage": step.stage, "filter": step.filter} for step in self.video_steps],
-                "audio_filters": list(self.audio_filters), "notes": list(self.notes)}
+        return {
+            "commands": [list(command) for command in self.commands],
+            "video_filters": [{"stage": step.stage, "filter": step.filter} for step in self.video_steps],
+            "audio_filters": list(self.audio_filters),
+            "notes": list(self.notes),
+        }
 
 
 def _seconds(value: float) -> str:
@@ -177,13 +193,17 @@ def _escape_metadata(text: str) -> str:
 
 def chapters_file(chapters, start: float, duration: float) -> str:
     """An FFmpeg metadata file placing the chapters on the output's timeline."""
-    kept = sorted((chapter.time - start, chapter.title) for chapter in chapters
-                  if 0 <= chapter.time - start < duration)
+    kept = sorted((chapter.time - start, chapter.title) for chapter in chapters if 0 <= chapter.time - start < duration)
     lines = [";FFMETADATA1"]
     for index, (time, title) in enumerate(kept):
         finish = kept[index + 1][0] if index + 1 < len(kept) else duration
-        lines += ["[CHAPTER]", "TIMEBASE=1/1000", f"START={round(time * 1000)}", f"END={round(finish * 1000)}",
-                  f"title={_escape_metadata(title or f'Chapter {index + 1}')}"]
+        lines += [
+            "[CHAPTER]",
+            "TIMEBASE=1/1000",
+            f"START={round(time * 1000)}",
+            f"END={round(finish * 1000)}",
+            f"title={_escape_metadata(title or f'Chapter {index + 1}')}",
+        ]
     return "\n".join(lines) + "\n"
 
 
@@ -218,8 +238,16 @@ def _audio_encoder_options(recipe: Recipe) -> list[str]:
     return options + ["-ar", str(SAMPLE_RATE), "-ac", "2"]
 
 
-def build_plan(spec: JobSpec, probe: SourceProbe, *, tools: Tools | None = None, qtgmc_available: bool = False,
-               work_dir: Path | None = None, output: Path | None = None, threads: int | None = None) -> Plan:
+def build_plan(
+    spec: JobSpec,
+    probe: SourceProbe,
+    *,
+    tools: Tools | None = None,
+    qtgmc_available: bool = False,
+    work_dir: Path | None = None,
+    output: Path | None = None,
+    threads: int | None = None,
+) -> Plan:
     """Plan one conversion.
 
     ``output`` is where FFmpeg writes (the runner passes a temporary name and
@@ -244,8 +272,17 @@ def build_plan(spec: JobSpec, probe: SourceProbe, *, tools: Tools | None = None,
     notes: list[str] = []
     files: dict = {}
 
-    head = [tools.ffmpeg, "-hide_banner", "-nostdin", "-nostats", "-loglevel", "level+warning", "-progress",
-            "pipe:1", "-n"]
+    head = [
+        tools.ffmpeg,
+        "-hide_banner",
+        "-nostdin",
+        "-nostats",
+        "-loglevel",
+        "level+warning",
+        "-progress",
+        "pipe:1",
+        "-n",
+    ]
     if threads:
         head += ["-threads", str(threads)]
 
@@ -264,13 +301,27 @@ def build_plan(spec: JobSpec, probe: SourceProbe, *, tools: Tools | None = None,
     # ---------------------------------------------------- straight stream copy
     if recipe.video.codec == "copy":
         if trimmed:
-            raise ConversionError("A straight copy takes the whole master; use the lossless edited export "
-                                  "for a section.")
+            raise ConversionError(
+                "A straight copy takes the whole master; use the lossless edited export for a section."
+            )
         command = head + ["-i", str(source), "-map", "0", "-c", "copy", *tail]
-        expected = Expected(recipe.container, probe.video_codec, probe.width, probe.height,
-                            probe.sar or Fraction(1), probe.pix_fmt, probe.frame_rate, False, None, None,
-                            probe.audio_codec if probe.has_audio else None, probe.sample_rate, probe.channels,
-                            duration, identical_to_source=True)
+        expected = Expected(
+            recipe.container,
+            probe.video_codec,
+            probe.width,
+            probe.height,
+            probe.sar or Fraction(1),
+            probe.pix_fmt,
+            probe.frame_rate,
+            False,
+            None,
+            None,
+            probe.audio_codec if probe.has_audio else None,
+            probe.sample_rate,
+            probe.channels,
+            duration,
+            identical_to_source=True,
+        )
         return Plan((tuple(command),), files, expected, (), (), tuple(notes), None)
 
     passthrough = recipe.passthrough()
@@ -293,8 +344,9 @@ def build_plan(spec: JobSpec, probe: SourceProbe, *, tools: Tools | None = None,
     audio_length = None
     if end is not None:
         audio_length = max(0.0, (duration - delay_samples / SAMPLE_RATE) * float(speed))
-    separate_audio = probe.has_audio and (use_qtgmc or abs(audio_begin - start) > 1e-9
-                                          or (speed != 1 and end is not None))
+    separate_audio = probe.has_audio and (
+        use_qtgmc or abs(audio_begin - start) > 1e-9 or (speed != 1 and end is not None)
+    )
 
     # ---------------------------------------------------- inputs
     inputs: list[str] = []
@@ -307,8 +359,10 @@ def build_plan(spec: JobSpec, probe: SourceProbe, *, tools: Tools | None = None,
         files[script] = qtgmc_script(source, deinterlace, field_order, start_frame=first, end_frame=last)
         commands.append(tuple(qtgmc_pipe_command(script, tools.vspipe)))
         inputs += ["-f", "yuv4mpegpipe", "-i", "pipe:0"]
-        notes.append("QTGMC reads the master as a constant-frame-rate clip; its picture is timed from the "
-                     "first frame of the chosen section.")
+        notes.append(
+            "QTGMC reads the master as a constant-frame-rate clip; its picture is timed from the "
+            "first frame of the chosen section."
+        )
     else:
         inputs += [*window(start, duration if end is not None else None), "-i", str(source)]
     audio_input = 0
@@ -343,21 +397,42 @@ def build_plan(spec: JobSpec, probe: SourceProbe, *, tools: Tools | None = None,
         tagged_order = None
     else:
         crop = recipe.video_restoration.crop
-        geometry = output_geometry(probe.width, probe.height, source_geometry.sar,
-                                   crop=(crop.left, crop.right, crop.top, crop.bottom),
-                                   square_pixels=recipe.video.square_pixels, scale_height=recipe.video.scale_height)
+        geometry = output_geometry(
+            probe.width,
+            probe.height,
+            source_geometry.sar,
+            crop=(crop.left, crop.right, crop.top, crop.bottom),
+            square_pixels=recipe.video.square_pixels,
+            scale_height=recipe.video.scale_height,
+        )
         colour = recipe.output_colour()
-        steps = video_chain(recipe.video_restoration, deinterlace, field_order, source=source_geometry,
-                            output=geometry, pix_fmt=recipe.video.pix_fmt, source_colour=recipe.source.colour_tags(),
-                            output_colour=colour, already_progressive=use_qtgmc,
-                            source_pix_fmt=probe.pix_fmt if probe.pix_fmt else "yuv422p")
+        steps = video_chain(
+            recipe.video_restoration,
+            deinterlace,
+            field_order,
+            source=source_geometry,
+            output=geometry,
+            pix_fmt=recipe.video.pix_fmt,
+            source_colour=recipe.source.colour_tags(),
+            output_colour=colour,
+            already_progressive=use_qtgmc,
+            source_pix_fmt=probe.pix_fmt if probe.pix_fmt else "yuv422p",
+        )
         output_rate = source_rate * deinterlace.frames_per_frame()
-        video_options = ["-vf", chain_text(steps), "-fps_mode", "cfr", "-r",
-                         f"{output_rate.numerator}/{output_rate.denominator}", *colour.output_options()]
+        video_options = [
+            "-vf",
+            chain_text(steps),
+            "-fps_mode",
+            "cfr",
+            "-r",
+            f"{output_rate.numerator}/{output_rate.denominator}",
+            *colour.output_options(),
+        ]
         pix_fmt = recipe.video.pix_fmt
         tagged_order = field_order if interlaced and field_order in ("tff", "bff") else None
-    video_options += _video_encoder_options(recipe, interlaced and not passthrough
-                                            and not VIDEO_ENCODERS[recipe.video.codec]["lossless"])
+    video_options += _video_encoder_options(
+        recipe, interlaced and not passthrough and not VIDEO_ENCODERS[recipe.video.codec]["lossless"]
+    )
     if passthrough:
         video_options += ["-pix_fmt", pix_fmt]
 
@@ -372,9 +447,25 @@ def build_plan(spec: JobSpec, probe: SourceProbe, *, tools: Tools | None = None,
         audio_options += _audio_encoder_options(recipe)
         if restoration.loudness.enabled and restoration.loudness.measured is None:
             measuring = audio_chain(restoration, delay_samples=delay_samples, measure_loudness=True)
-            loudness_command = (tools.ffmpeg, "-hide_banner", "-nostdin", "-nostats", "-loglevel", "info",
-                                *window(audio_begin, audio_length), "-i", str(source), "-map", "0:a:0", "-vn",
-                                "-af", ",".join(measuring), "-f", "null", "-")
+            loudness_command = (
+                tools.ffmpeg,
+                "-hide_banner",
+                "-nostdin",
+                "-nostats",
+                "-loglevel",
+                "info",
+                *window(audio_begin, audio_length),
+                "-i",
+                str(source),
+                "-map",
+                "0:a:0",
+                "-vn",
+                "-af",
+                ",".join(measuring),
+                "-f",
+                "null",
+                "-",
+            )
     elif not restoration.is_neutral():
         notes.append("The master has no audio, so the audio settings were not used.")
 
@@ -382,10 +473,20 @@ def build_plan(spec: JobSpec, probe: SourceProbe, *, tools: Tools | None = None,
     commands.append(tuple(command))
 
     expected = Expected(
-        container=recipe.container, video_codec=VIDEO_ENCODERS[recipe.video.codec]["result"],
-        width=geometry.width, height=geometry.height, sar=geometry.sar, pix_fmt=pix_fmt, frame_rate=output_rate,
-        interlaced=interlaced, field_order=tagged_order, colour=colour,
+        container=recipe.container,
+        video_codec=VIDEO_ENCODERS[recipe.video.codec]["result"],
+        width=geometry.width,
+        height=geometry.height,
+        sar=geometry.sar,
+        pix_fmt=pix_fmt,
+        frame_rate=output_rate,
+        interlaced=interlaced,
+        field_order=tagged_order,
+        colour=colour,
         audio_codec=AUDIO_ENCODERS[recipe.audio.codec]["result"] if probe.has_audio else None,
-        sample_rate=SAMPLE_RATE if probe.has_audio else 0, channels=2 if probe.has_audio else 0,
-        duration=duration, identical_to_source=passthrough)
+        sample_rate=SAMPLE_RATE if probe.has_audio else 0,
+        channels=2 if probe.has_audio else 0,
+        duration=duration,
+        identical_to_source=passthrough,
+    )
     return Plan(tuple(commands), files, expected, tuple(steps), tuple(audio_filters), tuple(notes), loudness_command)

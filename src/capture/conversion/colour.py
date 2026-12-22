@@ -27,12 +27,22 @@ class ColourTags:
 
     def tag_filter(self) -> str:
         """Label frames with these tags without changing any pixel."""
-        return (f"setparams=color_primaries={self.primaries}:color_trc={self.transfer}:"
-                f"colorspace={self.matrix}:range={self.range}")
+        return (
+            f"setparams=color_primaries={self.primaries}:color_trc={self.transfer}:"
+            f"colorspace={self.matrix}:range={self.range}"
+        )
 
     def output_options(self) -> list[str]:
-        return ["-color_primaries", self.primaries, "-color_trc", self.transfer,
-                "-colorspace", self.matrix, "-color_range", self.range]
+        return [
+            "-color_primaries",
+            self.primaries,
+            "-color_trc",
+            self.transfer,
+            "-colorspace",
+            self.matrix,
+            "-color_range",
+            self.range,
+        ]
 
 
 # Standard-definition colour systems.  BT.601 shares one transfer curve
@@ -75,8 +85,9 @@ class VideoStandard:
 # 720-sample line fills the 4:3 (or 16:9) frame: 720 x 16/15 = 768 = 576 x 4/3.
 STANDARDS = {
     "PAL": VideoStandard("PAL", 720, 576, Fraction(25), Fraction(16, 15), Fraction(64, 45), BT601_625, 50, True),
-    "NTSC": VideoStandard("NTSC", 720, 480, Fraction(30000, 1001), Fraction(8, 9), Fraction(32, 27),
-                          BT601_525, 60, False),
+    "NTSC": VideoStandard(
+        "NTSC", 720, 480, Fraction(30000, 1001), Fraction(8, 9), Fraction(32, 27), BT601_525, 60, False
+    ),
     "SECAM": VideoStandard("SECAM", 720, 576, Fraction(25), Fraction(16, 15), Fraction(64, 45), BT601_625, 50, False),
 }
 DISPLAY_ASPECTS = ("4:3", "16:9")
@@ -84,9 +95,11 @@ DISPLAY_ASPECTS = ("4:3", "16:9")
 
 def conversion_filter(source: ColourTags, target: ColourTags) -> str:
     """Convert pixel values from one colour system to another (not just retag)."""
-    return (f"colorspace=iprimaries={source.primaries}:itrc={source.transfer}:ispace={source.matrix}:"
-            f"irange={source.range}:primaries={target.primaries}:trc={target.transfer}:"
-            f"space={target.matrix}:range={target.range}")
+    return (
+        f"colorspace=iprimaries={source.primaries}:itrc={source.transfer}:ispace={source.matrix}:"
+        f"irange={source.range}:primaries={target.primaries}:trc={target.transfer}:"
+        f"space={target.matrix}:range={target.range}"
+    )
 
 
 @dataclass(frozen=True)
@@ -104,8 +117,15 @@ def _even(value: Fraction) -> int:
     return max(2, 2 * round(value / 2))
 
 
-def output_geometry(width: int, height: int, sar: Fraction, *, crop: tuple[int, int, int, int] = (0, 0, 0, 0),
-                    square_pixels: bool = False, scale_height: int | None = None) -> Geometry:
+def output_geometry(
+    width: int,
+    height: int,
+    sar: Fraction,
+    *,
+    crop: tuple[int, int, int, int] = (0, 0, 0, 0),
+    square_pixels: bool = False,
+    scale_height: int | None = None,
+) -> Geometry:
     """Frame size and pixel shape after cropping and optional square-pixel scaling.
 
     ``crop`` is (left, right, top, bottom).  Cropping keeps the pixel shape, so

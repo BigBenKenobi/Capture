@@ -19,10 +19,10 @@ normalisation, peak limiting, then a return to the output sample rate.
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
-from fractions import Fraction
 import json
 import re
+from dataclasses import dataclass, field
+from fractions import Fraction
 
 SAMPLE_RATE = 48000
 CHANNEL_MODES = {
@@ -51,16 +51,31 @@ class AudioTiming:
     def any(self) -> bool:
         return bool(self.offset_ms or self.drift_ms_per_hour)
 
-    def speed(self) -> Fraction:
-        """How much faster the audio must play to cancel the drift (1 = unchanged).
+    def stages(self) -> list[Fraction]:
+        """The drift correction as one or two exact sample-rate ratios.
 
-        Returned as an exact ratio of two workable sample rates so the
-        correction is reproducible to well under a millisecond per hour.
+        Each ratio is realised by resampling to one whole-number rate and
+        relabelling the audio as another.  A single ratio cannot express a
+        very small drift finely enough (whole-number rates near 384 kHz step
+        in units of about 9 ms per hour), so small corrections use two
+        ratios whose product lands within a few microseconds per hour.
         """
         if not self.drift_ms_per_hour:
-            return Fraction(1)
+            return []
         wanted = Fraction(1) + Fraction(str(self.drift_ms_per_hour)) / 3_600_000
-        return wanted.limit_denominator(384_000)
+        single = wanted.limit_denominator(384_000)
+        if abs(single - wanted) * 3_600_000 <= Fraction(1, 100):
+            return [single]
+        first = Fraction(96_001, 96_000)
+        steps = round(1 / (first / wanted - 1))
+        return [first, Fraction(steps, steps + 1)]
+
+    def speed(self) -> Fraction:
+        """How much faster the audio plays to cancel the drift (1 = unchanged)."""
+        speed = Fraction(1)
+        for stage in self.stages():
+            speed *= stage
+        return speed
 
     def problems(self) -> list[str]:
         issues = []
@@ -71,16 +86,20 @@ class AudioTiming:
         return issues
 
 
-def drift_filters(speed: Fraction) -> list[str]:
-    """Play the audio ``speed`` times faster by pure resampling (pitch follows, inaudibly)."""
-    if speed == 1:
-        return []
-    # Resample to an intermediate rate, relabel it, and resample back to 48 kHz.
-    # The intermediate rate is kept at or above 48 kHz so no bandwidth is lost.
-    multiple = -(-SAMPLE_RATE // min(speed.numerator, speed.denominator))
-    intermediate, relabelled = speed.denominator * multiple, speed.numerator * multiple
-    return [f"aresample={intermediate}:filter_size=64", f"asetrate={relabelled}",
-            f"aresample={SAMPLE_RATE}:filter_size=64"]
+def drift_filters(stages: list[Fraction]) -> list[str]:
+    """Play the audio faster or slower by pure resampling (pitch follows, inaudibly)."""
+    filters = []
+    for stage in stages:
+        # Resample to one rate, relabel it as another.  Both stay at or above
+        # 48 kHz so no audio bandwidth is lost.
+        multiple = -(-SAMPLE_RATE // min(stage.numerator, stage.denominator))
+        filters += [
+            f"aresample={stage.denominator * multiple}:filter_size=64",
+            f"asetrate={stage.numerator * multiple}",
+        ]
+    if filters:
+        filters.append(f"aresample={SAMPLE_RATE}:filter_size=64")
+    return filters
 
 
 @dataclass(frozen=True)
@@ -132,8 +151,10 @@ class Hum:
         if self.highpass_hz:
             filters.append(f"highpass=f={_n(self.highpass_hz)}:poles=2")
         if self.enabled:
-            filters += [f"bandreject=f={self.frequency * harmonic}:width_type=q:w={_n(self.q)}"
-                        for harmonic in range(1, self.harmonics + 1)]
+            filters += [
+                f"bandreject=f={self.frequency * harmonic}:width_type=q:w={_n(self.q)}"
+                for harmonic in range(1, self.harmonics + 1)
+            ]
         return filters
 
     def problems(self) -> list[str]:
@@ -199,9 +220,11 @@ class Loudness:
             return text + ":print_format=json"
         if self.measured:
             m = self.measured
-            text += (f":measured_I={_n(m['input_i'])}:measured_TP={_n(m['input_tp'])}"
-                     f":measured_LRA={_n(m['input_lra'])}:measured_thresh={_n(m['input_thresh'])}"
-                     f":offset={_n(m['target_offset'])}:linear=true")
+            text += (
+                f":measured_I={_n(m['input_i'])}:measured_TP={_n(m['input_tp'])}"
+                f":measured_LRA={_n(m['input_lra'])}:measured_thresh={_n(m['input_thresh'])}"
+                f":offset={_n(m['target_offset'])}:linear=true"
+            )
         return text
 
     def problems(self) -> list[str]:
@@ -213,7 +236,8 @@ class Loudness:
         if not 1 <= self.range_lu <= 50:
             issues.append("The loudness range must be between 1 and 50 LU.")
         if self.measured is not None and not all(
-                isinstance(self.measured.get(key), (int, float)) for key in LOUDNESS_KEYS):
+            isinstance(self.measured.get(key), (int, float)) for key in LOUDNESS_KEYS
+        ):
             issues.append("The stored loudness measurement is incomplete.")
         return issues
 
@@ -263,8 +287,14 @@ class AudioRestoration:
         return self == AudioRestoration()
 
     def problems(self) -> list[str]:
-        return (self.timing.problems() + self.channels.problems() + self.hum.problems() + self.noise.problems()
-                + self.loudness.problems() + self.limiter.problems())
+        return (
+            self.timing.problems()
+            + self.channels.problems()
+            + self.hum.problems()
+            + self.noise.problems()
+            + self.loudness.problems()
+            + self.limiter.problems()
+        )
 
 
 RESETTABLE = ("timing", "channels", "hum", "noise", "loudness", "limiter")
@@ -274,11 +304,13 @@ def reset_filter(restoration: AudioRestoration, name: str) -> AudioRestoration:
     if name not in RESETTABLE:
         raise ValueError(f"Unknown filter group {name!r}.")
     from dataclasses import replace
+
     return replace(restoration, **{name: getattr(AudioRestoration(), name)})
 
 
-def audio_chain(restoration: AudioRestoration, *, delay_samples: int = 0, upto: str | None = None,
-                measure_loudness: bool = False) -> list[str]:
+def audio_chain(
+    restoration: AudioRestoration, *, delay_samples: int = 0, upto: str | None = None, measure_loudness: bool = False
+) -> list[str]:
     """The ordered audio filters.
 
     Moving audio *earlier* is done by the command builder, which starts
@@ -288,7 +320,7 @@ def audio_chain(restoration: AudioRestoration, *, delay_samples: int = 0, upto: 
     with the measuring form of the filter; both serve the measuring pass.
     """
     r = restoration
-    filters = drift_filters(r.timing.speed())
+    filters = drift_filters(r.timing.stages())
     if delay_samples > 0:
         filters.append(f"adelay=delays={delay_samples}S:all=1")
     if r.channels.any():

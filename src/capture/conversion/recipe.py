@@ -21,20 +21,30 @@ Three output categories are kept strictly apart:
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field, replace
-from fractions import Fraction
 import hashlib
 import json
+from dataclasses import dataclass, field, replace
+from fractions import Fraction
+from typing import Any
 
-from capture.conversion.colour import (DISPLAY_ASPECTS, KNOWN_MATRICES, KNOWN_PRIMARIES, KNOWN_RANGES,
-                                       KNOWN_TRANSFERS, OUTPUT_COLOUR, STANDARDS, ColourTags, Geometry,
-                                       output_geometry)
+from capture.conversion.colour import (
+    DISPLAY_ASPECTS,
+    KNOWN_MATRICES,
+    KNOWN_PRIMARIES,
+    KNOWN_RANGES,
+    KNOWN_TRANSFERS,
+    OUTPUT_COLOUR,
+    STANDARDS,
+    ColourTags,
+    Geometry,
+    output_geometry,
+)
 from capture.restoration.audio import AudioRestoration, audio_chain
 from capture.restoration.deinterlace import Deinterlace
 from capture.restoration.serialise import SettingsError, from_plain, to_plain
 from capture.restoration.video import PIXEL_FORMATS, VideoRestoration, video_chain
 
-SCHEMA = "capture.conversion-recipe"
+KIND = "conversion-recipe"
 VERSION = 1
 CATEGORIES = ("preservation", "restored", "viewing")
 FIELD_ORDER_CHOICES = ("tff", "bff", "unknown")
@@ -42,24 +52,60 @@ FIELD_ORDER_CHOICES = ("tff", "bff", "unknown")
 _X264_SPEEDS = ["ultrafast", "superfast", "veryfast", "faster", "fast", "medium", "slow", "slower", "veryslow"]
 # FFmpeg encoder name -> how it is driven.  ``result`` is the codec name
 # ffprobe reports for a finished file.
-VIDEO_ENCODERS = {
+VIDEO_ENCODERS: dict[str, dict[str, Any]] = {
     "copy": dict(title="Copy (no re-encoding)", result=None, lossless=True),
-    "ffv1": dict(title="FFV1 (lossless)", result="ffv1", lossless=True,
-                 pix_fmts=("yuv422p", "yuv420p", "yuv444p", "yuv422p10le", "yuv420p10le", "yuv444p10le")),
-    "libx264": dict(title="H.264 (x264)", result="h264", lossless=False, quality="-crf", range=(10, 30),
-                    default=18, speeds=_X264_SPEEDS, speed_default="slow",
-                    pix_fmts=("yuv420p", "yuv422p", "yuv420p10le", "yuv422p10le")),
-    "libx265": dict(title="H.265 (x265)", result="hevc", lossless=False, quality="-crf", range=(10, 32),
-                    default=20, speeds=_X264_SPEEDS, speed_default="slow",
-                    pix_fmts=("yuv420p", "yuv420p10le", "yuv422p10le")),
-    "hevc_nvenc": dict(title="H.265 (NVIDIA)", result="hevc", lossless=False, quality="-cq", range=(14, 36),
-                       default=22, speeds=["p1", "p2", "p3", "p4", "p5", "p6", "p7"], speed_default="p6",
-                       pix_fmts=("yuv420p",)),
-    "libsvtav1": dict(title="AV1 (SVT-AV1)", result="av1", lossless=False, quality="-crf", range=(18, 45),
-                      default=28, speeds=[str(value) for value in range(0, 11)], speed_default="4",
-                      pix_fmts=("yuv420p", "yuv420p10le")),
+    "ffv1": dict(
+        title="FFV1 (lossless)",
+        result="ffv1",
+        lossless=True,
+        pix_fmts=("yuv422p", "yuv420p", "yuv444p", "yuv422p10le", "yuv420p10le", "yuv444p10le"),
+    ),
+    "libx264": dict(
+        title="H.264 (x264)",
+        result="h264",
+        lossless=False,
+        quality="-crf",
+        range=(10, 30),
+        default=18,
+        speeds=_X264_SPEEDS,
+        speed_default="slow",
+        pix_fmts=("yuv420p", "yuv422p", "yuv420p10le", "yuv422p10le"),
+    ),
+    "libx265": dict(
+        title="H.265 (x265)",
+        result="hevc",
+        lossless=False,
+        quality="-crf",
+        range=(10, 32),
+        default=20,
+        speeds=_X264_SPEEDS,
+        speed_default="slow",
+        pix_fmts=("yuv420p", "yuv420p10le", "yuv422p10le"),
+    ),
+    "hevc_nvenc": dict(
+        title="H.265 (NVIDIA)",
+        result="hevc",
+        lossless=False,
+        quality="-cq",
+        range=(14, 36),
+        default=22,
+        speeds=["p1", "p2", "p3", "p4", "p5", "p6", "p7"],
+        speed_default="p6",
+        pix_fmts=("yuv420p",),
+    ),
+    "libsvtav1": dict(
+        title="AV1 (SVT-AV1)",
+        result="av1",
+        lossless=False,
+        quality="-crf",
+        range=(18, 45),
+        default=28,
+        speeds=[str(value) for value in range(0, 11)],
+        speed_default="4",
+        pix_fmts=("yuv420p", "yuv420p10le"),
+    ),
 }
-AUDIO_ENCODERS = {
+AUDIO_ENCODERS: dict[str, dict[str, Any]] = {
     "copy": dict(title="Copy (no re-encoding)", result=None, lossless=True),
     "pcm_s16le": dict(title="PCM 16-bit (lossless)", result="pcm_s16le", lossless=True),
     "pcm_s24le": dict(title="PCM 24-bit (lossless)", result="pcm_s24le", lossless=True),
@@ -67,10 +113,11 @@ AUDIO_ENCODERS = {
     "aac": dict(title="AAC", result="aac", lossless=False, bitrates=(96, 320)),
     "libopus": dict(title="Opus", result="opus", lossless=False, bitrates=(64, 256)),
 }
-CONTAINERS = {
+CONTAINERS: dict[str, dict[str, Any]] = {
     "mkv": dict(title="MKV", format="matroska", video=set(VIDEO_ENCODERS), audio=set(AUDIO_ENCODERS)),
-    "mp4": dict(title="MP4", format="mp4", video={"libx264", "libx265", "hevc_nvenc", "libsvtav1"},
-                audio={"aac", "libopus"}),
+    "mp4": dict(
+        title="MP4", format="mp4", video={"libx264", "libx265", "hevc_nvenc", "libsvtav1"}, audio={"aac", "libopus"}
+    ),
 }
 
 
@@ -131,20 +178,22 @@ class Recipe:
 
     # ------------------------------------------------------------ storage
     def to_dict(self) -> dict:
-        return {"schema": SCHEMA, "version": VERSION, **to_plain(self)}
+        return {"kind": KIND, "schema_version": VERSION, **to_plain(self)}
 
     @classmethod
-    def from_dict(cls, data) -> "Recipe":
+    def from_dict(cls, data) -> Recipe:
         if not isinstance(data, dict):
             raise RecipeError("A recipe should be a group of settings.")
-        if data.get("schema", SCHEMA) != SCHEMA:
-            raise RecipeError(f"This is not a conversion recipe (schema {data.get('schema')!r}).")
-        version = data.get("version", VERSION)
+        if data.get("kind", KIND) != KIND:
+            raise RecipeError(f"This is not a conversion recipe (it is marked {data.get('kind')!r}).")
+        version = data.get("schema_version", VERSION)
         if not isinstance(version, int) or isinstance(version, bool) or version < 1:
             raise RecipeError("The recipe has no usable version number.")
         if version > VERSION:
-            raise RecipeError(f"This recipe was saved by a newer version of Capture (recipe version {version}; "
-                              f"this version understands up to {VERSION}).")
+            raise RecipeError(
+                f"This recipe was saved by a newer version of Capture (recipe version {version}; "
+                f"this version understands up to {VERSION})."
+            )
         try:
             return from_plain(cls, data, "recipe")
         except RecipeError:
@@ -156,7 +205,7 @@ class Recipe:
         return json.dumps(self.to_dict(), indent=2, sort_keys=True) + "\n"
 
     @classmethod
-    def from_json(cls, text: str) -> "Recipe":
+    def from_json(cls, text: str) -> Recipe:
         try:
             return cls.from_dict(json.loads(text))
         except json.JSONDecodeError as error:
@@ -164,11 +213,13 @@ class Recipe:
 
     def fingerprint(self) -> str:
         """A stable identifier for exactly these settings."""
-        canonical = json.dumps(self.to_dict(), sort_keys=True, separators=(",", ":"))
+        # Loading normalises number types (2 and 2.0 are the same setting).
+        settled = Recipe.from_dict(self.to_dict()).to_dict()
+        canonical = json.dumps(settled, sort_keys=True, separators=(",", ":"))
         return hashlib.sha256(canonical.encode()).hexdigest()
 
     # ------------------------------------------------------------ derived facts
-    def with_source(self, **changes) -> "Recipe":
+    def with_source(self, **changes) -> Recipe:
         return replace(self, source=replace(self.source, **changes))
 
     def passthrough(self) -> bool:
@@ -185,9 +236,14 @@ class Recipe:
     def output_geometry(self, source: Geometry | None = None) -> Geometry:
         source = source or self.source_geometry()
         crop = self.video_restoration.crop
-        return output_geometry(source.width, source.height, source.sar,
-                               crop=(crop.left, crop.right, crop.top, crop.bottom),
-                               square_pixels=self.video.square_pixels, scale_height=self.video.scale_height)
+        return output_geometry(
+            source.width,
+            source.height,
+            source.sar,
+            crop=(crop.left, crop.right, crop.top, crop.bottom),
+            square_pixels=self.video.square_pixels,
+            scale_height=self.video.scale_height,
+        )
 
     def output_frame_rate(self, qtgmc_available: bool = False) -> Fraction:
         rate = STANDARDS[self.source.standard].frame_rate
@@ -210,8 +266,12 @@ class Recipe:
         if source.field_order not in FIELD_ORDER_CHOICES:
             issues.append(f"Unknown field order {source.field_order!r}.")
         tags = source.colour_tags()
-        if (tags.primaries not in KNOWN_PRIMARIES or tags.transfer not in KNOWN_TRANSFERS
-                or tags.matrix not in KNOWN_MATRICES or tags.range not in KNOWN_RANGES):
+        if (
+            tags.primaries not in KNOWN_PRIMARIES
+            or tags.transfer not in KNOWN_TRANSFERS
+            or tags.matrix not in KNOWN_MATRICES
+            or tags.range not in KNOWN_RANGES
+        ):
             issues.append("The source colour description uses a value Capture does not handle.")
         if video.colour not in OUTPUT_COLOUR:
             issues.append(f"Unknown output colour choice {video.colour!r}.")
@@ -243,8 +303,9 @@ class Recipe:
                 issues.append(f"{encoder['title']} has no speed setting called {video.speed!r}.")
         bitrates = AUDIO_ENCODERS[audio.codec].get("bitrates")
         if bitrates and not bitrates[0] <= audio.bitrate_kbps <= bitrates[1]:
-            issues.append(f"{AUDIO_ENCODERS[audio.codec]['title']} bitrate must be between {bitrates[0]} and "
-                          f"{bitrates[1]} kbps.")
+            issues.append(
+                f"{AUDIO_ENCODERS[audio.codec]['title']} bitrate must be between {bitrates[0]} and {bitrates[1]} kbps."
+            )
 
         if self.category == "preservation":
             issues += self._preservation_problems()
@@ -288,8 +349,10 @@ class Recipe:
         video = self.video
         interlaced = self.stays_interlaced()
         if self.deinterlace.active and self.source.field_order == "unknown":
-            issues.append("This recording's field order is not known yet. Establish it with the calibration "
-                          "tools (or choose it yourself) before deinterlacing.")
+            issues.append(
+                "This recording's field order is not known yet. Establish it with the calibration "
+                "tools (or choose it yourself) before deinterlacing."
+            )
         if interlaced and not VIDEO_ENCODERS[video.codec]["lossless"] and video.codec != "libx264":
             issues.append("Keeping video interlaced needs H.264 (x264) or a lossless encoder.")
         if interlaced and video.scale_height:
@@ -307,8 +370,10 @@ class Recipe:
                 _, horizontal, vertical = PIXEL_FORMATS.get(video.pix_fmt, (8, 2, 2))
                 multiple = vertical * (2 if interlaced else 1)
                 if geometry.width % horizontal or geometry.height % multiple:
-                    issues.append(f"With these crops the picture would be {geometry.width}x{geometry.height}; "
-                                  f"the height must divide by {multiple} for this output format.")
+                    issues.append(
+                        f"With these crops the picture would be {geometry.width}x{geometry.height}; "
+                        f"the height must divide by {multiple} for this output format."
+                    )
         return issues
 
     def warnings(self) -> list[str]:
@@ -318,15 +383,20 @@ class Recipe:
         if standard and not standard.supported:
             notes.append(f"{standard.name} is designed for but has not been verified on real hardware.")
         if self.source.colour is None and not self.passthrough():
-            notes.append(f"The master carries no colour description; it is treated as standard "
-                         f"{self.source.standard} colour.")
+            notes.append(
+                f"The master carries no colour description; it is treated as standard {self.source.standard} colour."
+            )
         if self.stays_interlaced() and self.source.field_order == "unknown" and not self.passthrough():
             notes.append("The field order is unknown, so the output is not labelled with one.")
         loudness = self.audio_restoration.loudness
-        if loudness.enabled and self.audio_restoration.limiter.enabled and \
-                self.audio_restoration.limiter.ceiling_db < loudness.true_peak_db:
-            notes.append("The limiter ceiling is below the loudness true-peak target, so loud passages "
-                         "will be limited.")
+        if (
+            loudness.enabled
+            and self.audio_restoration.limiter.enabled
+            and self.audio_restoration.limiter.ceiling_db < loudness.true_peak_db
+        ):
+            notes.append(
+                "The limiter ceiling is below the loudness true-peak target, so loud passages will be limited."
+            )
         return notes
 
     # ------------------------------------------------------------ requirements
@@ -340,10 +410,17 @@ class Recipe:
         deinterlace = self.deinterlace.resolved(qtgmc_available)
         order = self.source.field_order if self.source.field_order != "unknown" else "tff"
         source = self.source_geometry()
-        steps = video_chain(self.video_restoration, deinterlace, order, source=source,
-                            output=self.output_geometry(source), pix_fmt=self.video.pix_fmt,
-                            source_colour=self.source.colour_tags(), output_colour=self.output_colour(),
-                            already_progressive=deinterlace.method == "qtgmc")
+        steps = video_chain(
+            self.video_restoration,
+            deinterlace,
+            order,
+            source=source,
+            output=self.output_geometry(source),
+            pix_fmt=self.video.pix_fmt,
+            source_colour=self.source.colour_tags(),
+            output_colour=self.output_colour(),
+            already_progressive=deinterlace.method == "qtgmc",
+        )
         names = {step.filter.split("=", 1)[0] for step in steps}
         names |= {text.split("=", 1)[0] for text in audio_chain(self.audio_restoration, delay_samples=1)}
         return names

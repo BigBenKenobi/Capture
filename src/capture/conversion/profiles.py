@@ -31,50 +31,111 @@ _DOUBLE = Deinterlace(method="bwdif", rate="double")
 _SINGLE = Deinterlace(method="bwdif", rate="single")
 
 _PROFILES = [
-    Profile("preservation-copy", "Preservation master copy",
-            "An exact copy of the master's video and audio streams in a new Matroska file. Nothing is "
-            "re-encoded or changed.",
-            Recipe(category="preservation", deinterlace=_OFF, container="mkv",
-                   video=VideoOutput(codec="copy", quality=0, speed="", pix_fmt="yuv422p"),
-                   audio=AudioOutput(codec="copy"))),
-    Profile("lossless-edit", "Lossless edited export",
-            "A section of the master re-wrapped as FFV1 and PCM. Every exported frame and sample is "
-            "identical to the master; interlacing, resolution and timing are untouched.",
-            Recipe(category="preservation", deinterlace=_OFF, container="mkv",
-                   video=VideoOutput(codec="ffv1", quality=0, speed="", pix_fmt="yuv422p"),
-                   audio=AudioOutput(codec="pcm_s16le"))),
-    Profile("restored-hq", "High-quality restored copy",
-            "A lossless 10-bit intermediate (FFV1, 24-bit PCM) that carries deinterlacing and any "
-            "restoration you set, for further editing or later re-encoding.",
-            Recipe(category="restored", deinterlace=_DOUBLE, container="mkv",
-                   video=VideoOutput(codec="ffv1", quality=0, speed="", pix_fmt="yuv422p10le"),
-                   audio=AudioOutput(codec="pcm_s24le"))),
-    Profile("viewing-h264", "High-quality H.264 viewing copy",
-            "Plays almost anywhere. Deinterlaced to 50 frames a second so motion stays as smooth as the tape.",
-            Recipe(category="viewing", deinterlace=_DOUBLE, video_restoration=_VIEWING_PICTURE, container="mp4",
-                   video=VideoOutput(codec="libx264", quality=17, speed="slow"),
-                   audio=AudioOutput(codec="aac", bitrate_kbps=192))),
-    Profile("viewing-h265", "High-efficiency H.265 viewing copy",
-            "About half the size of H.264 at the same quality; needs a reasonably modern player.",
-            Recipe(category="viewing", deinterlace=_DOUBLE, video_restoration=_VIEWING_PICTURE, container="mp4",
-                   video=VideoOutput(codec="libx265", quality=20, speed="slow"),
-                   audio=AudioOutput(codec="aac", bitrate_kbps=192))),
-    Profile("viewing-pal-50p", "PAL 50p viewing copy",
-            "A quicker everyday H.264 copy at the PAL frame size and 50 progressive frames a second.",
-            Recipe(category="viewing", deinterlace=_DOUBLE, video_restoration=_VIEWING_PICTURE, container="mp4",
-                   video=VideoOutput(codec="libx264", quality=19, speed="medium"),
-                   audio=AudioOutput(codec="aac", bitrate_kbps=192))),
-    Profile("viewing-compatible", "Compatible 4:3 square-pixel copy",
-            "768x576 square pixels at 25 frames a second for older players, phones and editing software "
-            "that ignore pixel shape.",
-            Recipe(category="viewing", deinterlace=_SINGLE, video_restoration=_VIEWING_PICTURE, container="mp4",
-                   video=VideoOutput(codec="libx264", quality=18, speed="medium", square_pixels=True, level="3.1"),
-                   audio=AudioOutput(codec="aac", bitrate_kbps=160))),
-    Profile("custom", "Custom export settings",
-            "Starts from the H.264 viewing copy; change anything.",
-            Recipe(category="viewing", deinterlace=_DOUBLE, video_restoration=_VIEWING_PICTURE, container="mp4",
-                   video=VideoOutput(codec="libx264", quality=17, speed="slow"),
-                   audio=AudioOutput(codec="aac", bitrate_kbps=192))),
+    Profile(
+        "preservation-copy",
+        "Preservation master copy",
+        "An exact copy of the master's video and audio streams in a new Matroska file. Nothing is "
+        "re-encoded or changed.",
+        Recipe(
+            category="preservation",
+            deinterlace=_OFF,
+            container="mkv",
+            video=VideoOutput(codec="copy", quality=0, speed="", pix_fmt="yuv422p"),
+            audio=AudioOutput(codec="copy"),
+        ),
+    ),
+    Profile(
+        "lossless-edit",
+        "Lossless edited export",
+        "A section of the master re-wrapped as FFV1 and PCM. Every exported frame and sample is "
+        "identical to the master; interlacing, resolution and timing are untouched.",
+        Recipe(
+            category="preservation",
+            deinterlace=_OFF,
+            container="mkv",
+            video=VideoOutput(codec="ffv1", quality=0, speed="", pix_fmt="yuv422p"),
+            audio=AudioOutput(codec="pcm_s16le"),
+        ),
+    ),
+    Profile(
+        "restored-hq",
+        "High-quality restored copy",
+        "A lossless 10-bit intermediate (FFV1, 24-bit PCM) that carries deinterlacing and any "
+        "restoration you set, for further editing or later re-encoding.",
+        Recipe(
+            category="restored",
+            deinterlace=_DOUBLE,
+            container="mkv",
+            video=VideoOutput(codec="ffv1", quality=0, speed="", pix_fmt="yuv422p10le"),
+            audio=AudioOutput(codec="pcm_s24le"),
+        ),
+    ),
+    Profile(
+        "viewing-h264",
+        "High-quality H.264 viewing copy",
+        "Plays almost anywhere. Deinterlaced to 50 frames a second so motion stays as smooth as the tape.",
+        Recipe(
+            category="viewing",
+            deinterlace=_DOUBLE,
+            video_restoration=_VIEWING_PICTURE,
+            container="mp4",
+            video=VideoOutput(codec="libx264", quality=17, speed="slow"),
+            audio=AudioOutput(codec="aac", bitrate_kbps=192),
+        ),
+    ),
+    Profile(
+        "viewing-h265",
+        "High-efficiency H.265 viewing copy",
+        "About half the size of H.264 at the same quality; needs a reasonably modern player.",
+        Recipe(
+            category="viewing",
+            deinterlace=_DOUBLE,
+            video_restoration=_VIEWING_PICTURE,
+            container="mp4",
+            video=VideoOutput(codec="libx265", quality=20, speed="slow"),
+            audio=AudioOutput(codec="aac", bitrate_kbps=192),
+        ),
+    ),
+    Profile(
+        "viewing-pal-50p",
+        "PAL 50p viewing copy",
+        "A quicker everyday H.264 copy at the PAL frame size and 50 progressive frames a second.",
+        Recipe(
+            category="viewing",
+            deinterlace=_DOUBLE,
+            video_restoration=_VIEWING_PICTURE,
+            container="mp4",
+            video=VideoOutput(codec="libx264", quality=19, speed="medium"),
+            audio=AudioOutput(codec="aac", bitrate_kbps=192),
+        ),
+    ),
+    Profile(
+        "viewing-compatible",
+        "Compatible 4:3 square-pixel copy",
+        "768x576 square pixels at 25 frames a second for older players, phones and editing software "
+        "that ignore pixel shape.",
+        Recipe(
+            category="viewing",
+            deinterlace=_SINGLE,
+            video_restoration=_VIEWING_PICTURE,
+            container="mp4",
+            video=VideoOutput(codec="libx264", quality=18, speed="medium", square_pixels=True, level="3.1"),
+            audio=AudioOutput(codec="aac", bitrate_kbps=160),
+        ),
+    ),
+    Profile(
+        "custom",
+        "Custom export settings",
+        "Starts from the H.264 viewing copy; change anything.",
+        Recipe(
+            category="viewing",
+            deinterlace=_DOUBLE,
+            video_restoration=_VIEWING_PICTURE,
+            container="mp4",
+            video=VideoOutput(codec="libx264", quality=17, speed="slow"),
+            audio=AudioOutput(codec="aac", bitrate_kbps=192),
+        ),
+    ),
 ]
 PROFILES = {profile.id: replace(profile, recipe=replace(profile.recipe, profile=profile.id)) for profile in _PROFILES}
 DEFAULT_PROFILE = "viewing-h264"
