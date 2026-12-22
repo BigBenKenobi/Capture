@@ -47,6 +47,7 @@ from .archive_actions import ArchiveActions
 from .background_checks import BackgroundChecks
 from .calibrate_tab import CalibrateTab
 from .convert_tab import ConvertTab
+from .end_of_tape_control import EndOfTapeControl
 
 RESOURCES = Path(__file__).resolve().parents[1] / "resources"
 log = logging.getLogger("capture.ui")
@@ -438,6 +439,9 @@ class RecordTab(QWidget):
         timer_row.addWidget(self.stop_after, 1)
         timer_row.addWidget(self.custom)
         form.addRow("Stop after", timer_row)
+        self.end_of_tape = EndOfTapeControl(settings, (preview.WIDTH, preview.HEIGHT))
+        self.end_of_tape.stop_requested.connect(self.end_of_tape_stop)
+        form.addRow("End of tape", self.end_of_tape)
         form.addRow("Source", self.source)
         form.addRow("Input", self.input)
         form.addRow("Preview fields", self.field)
@@ -503,6 +507,7 @@ class RecordTab(QWidget):
         layout.addWidget(side)
 
         self.bridge.frame.connect(self.view.show_frame)
+        self.bridge.frame.connect(self.end_of_tape.feed_frame)
         self.bridge.audio.connect(self.meter.feed)
         self.bridge.status.connect(self.show_status)
         self.bridge.phase.connect(self.show_phase)
@@ -686,6 +691,7 @@ class RecordTab(QWidget):
             self.tape_info["synthetic"] = True
         self.started = time.monotonic()
         self.last_health = None
+        self.end_of_tape.start()
         self.recorder = Recorder(args, self.bridge)
 
     def show_phase(self, phase):
@@ -702,6 +708,15 @@ class RecordTab(QWidget):
         if disk:
             self.stats["av"].setText(f"{clock(disk.get('audio', 0))} / {clock(disk.get('video', 0))}")
         if values.get("stopping") and self.state == "recording":
+            self.set_state("stopping")
+        if self.state == "recording":
+            self.end_of_tape.tick(elapsed)
+
+    def end_of_tape_stop(self):
+        """The end-of-tape monitor's countdown ran out: stop exactly as the Stop button does."""
+        if self.state == "recording" and self.recorder is not None:
+            self.recorder.stop.request("end of tape")
+            log.info("Stop requested by the end-of-tape monitor")
             self.set_state("stopping")
 
     def show_health(self, health):
@@ -813,6 +828,7 @@ class RecordTab(QWidget):
         """The recorder thread has ended: the file is finished (or the recording never started)."""
         self.recorder = None
         self.last_health = None
+        self.end_of_tape.finish(self.output)
         self.refresh_disk()
         self.alerts.setVisible(False)
         exists = bool(self.output and self.output.exists())
@@ -841,6 +857,9 @@ class RecordTab(QWidget):
         text = ""
         for note in report.get("preservation_warnings", []):
             text += f"<br><span style='color:#ffa726'>⚠ {html.escape(note)}</span>"
+        if (report.get("stop") or {}).get("reason") == "end of tape":
+            text += ("<br>Stopped automatically: the picture stayed blank, so the tape was taken to have ended. "
+                     "The blank section is kept in the master.")
         reliability = report.get("reliability") or {}
         if reliability.get("disk_stop"):
             text += "<br>Recording was stopped because the disk was almost full."
