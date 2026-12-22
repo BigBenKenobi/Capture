@@ -11,6 +11,7 @@ from capture.notifications.notifier import (
     SoundBackend,
     default_backends,
 )
+from capture.notifications.recording import RecordingWatch
 
 __all__ = [
     "CallbackBackend",
@@ -20,6 +21,7 @@ __all__ = [
     "NotificationSettings",
     "Notifier",
     "NotifySendBackend",
+    "RecordingWatch",
     "SoundBackend",
     "default_backends",
 ]

@@ -43,7 +43,7 @@ from ..recording.guard import RecordingGuard
 from ..recovery import RecoveryRefused, recover_session, scan_library
 from ..reliability import disk as disk_guard
 from ..settings.paths import default_capture_root
-from ..notifications import Event, NotificationSettings, Notifier, default_backends
+from ..notifications import Event, NotificationSettings, Notifier, RecordingWatch, default_backends
 from .calibrate_tab import CalibrateTab
 from .conversion_tab import ConvertTab
 from .edit_tab import EditTab
@@ -940,8 +940,14 @@ class MainWindow(QMainWindow):
             stored = {}
         offscreen = QApplication.platformName() == "offscreen"
         self.notifier = Notifier(NotificationSettings.from_dict(stored), [] if offscreen else default_backends())
+        # Signal loss, low disk space and device disconnection, announced while the recording runs.
+        self.watch = RecordingWatch(self.notifier)
+        self.record.bridge.phase.connect(self.watch_phase)
+        self.record.bridge.health.connect(self.watch.health)
         self.record.recorded.connect(self.notify_recorded)
         self.edit.signals.exported.connect(self.notify_exported)
+        self.queue.set_converter(self.convert)
+        self.queue.batch_finished.connect(self.notify_batch)
         self.diagnostics = QToolButton()
         self.diagnostics.setText("Diagnostics")
         self.diagnostics.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
@@ -1009,9 +1015,35 @@ class MainWindow(QMainWindow):
 
     def notify_recorded(self, folder, passed):
         """A recording has finished and been checked: tell the person, who may be in another room."""
-        name = Path(folder).name
-        self.notifier.notify(Event.RECORDING_COMPLETED, tape=name)
-        self.notifier.notify(Event.VERIFICATION_COMPLETED if passed else Event.VERIFICATION_FAILED, tape=name)
+        try:
+            interrupted = load_session(folder).state.recording is RecordingState.INTERRUPTED
+        except Exception:  # noqa: BLE001 - a damaged session file must not lose the notification
+            interrupted = False
+        causes = ((getattr(self.record, "last_report", None) or {}).get("reliability") or {}).get("failure_causes")
+        detail = str(causes[0].get("message") or "") if causes and isinstance(causes[0], dict) else ""
+        self.watch.finished(interrupted, passed, tape=Path(folder).name, detail=detail or None)
+
+    def watch_phase(self, phase):
+        if phase == "recording":
+            output = getattr(self.record, "output", None)
+            self.watch.reset(Path(output).name if output else None)
+
+    def apply_notification_settings(self, raw):
+        """Use new notification preferences (the dict ``NotificationSettings.from_dict`` reads) from now on."""
+        self.notifier.settings = NotificationSettings.from_dict(raw)
+
+    def notify_batch(self, kind, done, failed):
+        """The Queue tab finished backing up or converting a stack of tapes."""
+        tapes = f"{done} tape{'s' if done != 1 else ''}"
+        if kind == "backup":
+            if failed:
+                self.notifier.notify(Event.BACKUP_FAILED, detail=f"{failed} not backed up, {done} backed up and "
+                                     "verified. The Queue tab shows which and why.")
+            elif done:
+                self.notifier.notify(Event.BACKUP_COMPLETED, detail=f"{tapes} backed up and verified.")
+        elif done:
+            text = f"Viewing copies finished for {tapes}." + (f" {failed} failed." if failed else "")
+            self.notifier.notify(Event.CONVERSION_COMPLETED, detail=text)
 
     def notify_exported(self, folder, results):
         done = [result.name for result in results if result.ok]
@@ -1055,6 +1087,7 @@ class MainWindow(QMainWindow):
         self.record.shutdown()
         self.convert.shutdown()
         self.edit.shutdown()
+        self.queue.shutdown()
         self.library.shutdown()
         self.calibrate.shutdown()
         event.accept()
