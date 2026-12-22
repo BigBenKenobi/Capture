@@ -15,7 +15,14 @@ import sys
 from pathlib import Path
 
 from . import history
-from .backup import BackupError, SourceIntegrityError, archive_state, backup_session, verify_backup
+from .backup import (
+    BackupError,
+    SourceIntegrityError,
+    archive_state,
+    backup_session,
+    refresh_working_file,
+    verify_backup,
+)
 from .manifest import MANIFEST_NAME, ManifestError, ManifestMissing, NoMasters, generate_manifest
 from .verify import find_sessions, last_verification, verification_due, verify_session
 
@@ -97,6 +104,20 @@ def _backup(session, args):
     return OK if result.passed else INTEGRITY
 
 
+def _store_state(session, args):
+    """Keep session.json's archive state, and the backup's copy of it, in step with the history."""
+    from ..recording import preservation  # Imported late: the recorder side imports this package.
+
+    warning = preservation.sync_archive_state(session)
+    try:
+        if warning is None and args.command == "backup":
+            refresh_working_file(session, args.to)
+    except (BackupError, ManifestError, OSError) as error:
+        warning = f"Could not refresh session.json in the backup ({error})."
+    if warning:
+        print(f"{session}: warning: {warning}", file=sys.stderr)
+
+
 def _status(session, args):
     own = last_verification(session)
     generated = history.events(session, "generate")
@@ -140,5 +161,7 @@ def main(argv=None):
         except KeyboardInterrupt:
             print("Interrupted; existing files were left as they were.", file=sys.stderr)
             return OPERATIONAL
+        if args.command == "backup" or getattr(args, "backup", None):
+            _store_state(session, args)
         worst = max(worst, code) if INTEGRITY not in (worst, code) else INTEGRITY
     return worst

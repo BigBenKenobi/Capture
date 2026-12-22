@@ -370,6 +370,20 @@ def _share_history(source, destination):
             pass
 
 
+def refresh_working_file(session, backup_root, name="session.json"):
+    """Re-copy one working file after it changed because of the backup itself.
+
+    The session's stored archive state is updated only once a backup has been verified,
+    which is after ``session.json`` was copied; this brings the copy up to date.
+    """
+    source = Path(session).resolve()
+    destination = Path(backup_root).resolve() / source.name
+    if (source / name).is_file() and destination.is_dir() and name not in read_manifest(source):
+        _copy_unlisted(
+            source / name, destination / name, BackupResult(str(source), str(destination), utc_now()), name, None, None
+        )
+
+
 def verify_backup(session, backup_root, record=True, on_bytes=None, cancelled=None):
     """Re-check an existing backup against the *source* session's manifest.
 
@@ -421,5 +435,6 @@ __all__ = [
     "archive_state",
     "backup_session",
     "plan_backup",
+    "refresh_working_file",
     "verify_backup",
 ]
