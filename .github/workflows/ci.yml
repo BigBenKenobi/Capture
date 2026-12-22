@@ -26,7 +26,22 @@ jobs:
     container: quay.io/fedora/fedora:45
     steps:
       - name: Install tools
-        run: dnf -y -q install git tar python3 python3-pip ruff python3-mypy
+        # A stalled mirror once held this step until the whole job timed out.  Give up on a slow
+        # download quickly, cap each attempt, and try again (dnf keeps what it already fetched).
+        run: |
+          install() {
+            for attempt in 1 2 3 4; do
+              if timeout -k 15 420 dnf -y -q \
+                  --setopt=timeout=20 --setopt=minrate=50k --setopt=retries=5 --setopt=keepcache=True \
+                  install "$@"; then
+                return 0
+              fi
+              echo "::warning::Package install attempt $attempt failed or stalled; trying again"
+              sleep $((attempt * 10))
+            done
+            return 1
+          }
+          install git tar python3 python3-pip ruff python3-mypy
       - uses: actions/checkout@v4
       - name: Lint (ruff check)
         run: ruff check --output-format=github .
@@ -42,10 +57,24 @@ jobs:
     timeout-minutes: 30
     steps:
       - name: Install system packages
-        run: >
-          dnf -y -q install git tar coreutils procps-ng
-          ffmpeg-free python3 python3-pip python3-pytest python3-pyside6 python3-numpy
-          v4l-utils alsa-utils dejavu-sans-fonts
+        # A stalled mirror once held this step until the whole job timed out.  Give up on a slow
+        # download quickly, cap each attempt, and try again (dnf keeps what it already fetched).
+        run: |
+          install() {
+            for attempt in 1 2 3 4; do
+              if timeout -k 15 420 dnf -y -q \
+                  --setopt=timeout=20 --setopt=minrate=50k --setopt=retries=5 --setopt=keepcache=True \
+                  install "$@"; then
+                return 0
+              fi
+              echo "::warning::Package install attempt $attempt failed or stalled; trying again"
+              sleep $((attempt * 10))
+            done
+            return 1
+          }
+          install git tar coreutils procps-ng \
+            ffmpeg-free python3 python3-pip python3-pytest python3-pyside6 python3-numpy \
+            v4l-utils alsa-utils dejavu-sans-fonts
       - uses: actions/checkout@v4
       - name: Record the build environment
         run: |
