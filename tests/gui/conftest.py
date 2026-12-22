@@ -82,6 +82,11 @@ def make_window(qapp, settings, tmp_path, monkeypatch):
         if recorder is not None:  # a test failed mid-recording: stop cleanly before tearing down
             recorder.stop.request("test teardown")
             recorder.thread.join(timeout=60)
+        # After a failure mid-recording the window still believes it is recording, and closing
+        # it would open a modal "Recording in progress" box that nothing can answer: say so and move on.
+        if window.record.state != "idle":
+            print(f"teardown: the Record tab was left in state {window.record.state!r}")
+            window.record.state = "idle"
         window.record.shutdown()
         window.convert.shutdown()
         if window.crash_dialog is not None:
