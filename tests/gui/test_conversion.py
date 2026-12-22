@@ -14,15 +14,23 @@ pytestmark = [pytest.mark.ffmpeg]
 
 
 def available_preset():
-    """The first built-in preset this FFmpeg can encode, or None."""
+    """The first built-in preset this machine can really encode, or None.
+
+    Being listed by ``ffmpeg -encoders`` is not enough: a hardware encoder is listed even
+    when the machine has no such hardware, so each candidate encodes a few frames.
+    """
     if not shutil.which("ffmpeg"):
         return None
-    listing = subprocess.run(["ffmpeg", "-hide_banner", "-encoders"], capture_output=True, text=True).stdout
-    encoders = {line.split()[1] for line in listing.splitlines() if len(line.split()) > 1}
     for name, settings in convert_tab.PRESETS.items():
-        audio = convert_tab.AUDIO[settings.audio][1]
-        if convert_tab.ENCODERS[settings.encoder]["codec"] in encoders and audio in encoders:
-            return name
+        encoder = convert_tab.ENCODERS[settings.encoder]
+        trial = ["ffmpeg", "-v", "error", "-nostdin", "-f", "lavfi", "-i", "testsrc2=size=720x576:rate=25:duration=0.4"]
+        trial += ["-f", "lavfi", "-i", "sine=sample_rate=48000:duration=0.4", "-pix_fmt", "yuv420p"]
+        trial += ["-c:v", encoder["codec"], encoder["speed"], settings.speed, *convert_tab.AUDIO[settings.audio]]
+        try:
+            if subprocess.run([*trial, "-f", "null", "-"], capture_output=True, timeout=60).returncode == 0:
+                return name
+        except (OSError, subprocess.SubprocessError):
+            continue
     return None
 
 
