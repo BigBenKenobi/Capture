@@ -6,6 +6,7 @@ from fractions import Fraction
 
 import pytest
 
+from capture.conversion.capabilities import Capabilities
 from capture.conversion.colour import BT601_625, BT709, STANDARDS, ColourTags, output_geometry
 from capture.conversion.profiles import PROFILES, matching_profile, recipe_for
 from capture.conversion.recipe import AudioOutput, Recipe, RecipeError, SourceInfo, VideoOutput
@@ -176,3 +177,52 @@ def test_frame_rate_follows_the_deinterlacing_rate_and_qtgmc_fallback():
     assert qtgmc.problems() == []
     assert "bwdif" in qtgmc.required_filters(qtgmc_available=False)
     assert "bwdif" not in qtgmc.required_filters(qtgmc_available=True)
+
+
+FEDORA = Capabilities(encoders=frozenset({"ffv1", "libopenh264", "libsvtav1", "aac", "flac", "pcm_s16le", "pcm_s24le"}))
+FULL = Capabilities(encoders=FEDORA.encoders | {"libx264", "libx265"})
+
+
+def encoder_issues(recipe):
+    return [issue for issue in FEDORA.missing(recipe) if "encoder" in issue]
+
+
+def test_stock_fedora_ffmpeg_encodes_h264_with_openh264_and_says_so():
+    for profile in ("viewing-h264", "viewing-pal-50p", "viewing-compatible", "custom"):
+        wanted = recipe_for(profile, TFF)
+        recipe, notes = FEDORA.adapt(wanted)
+        assert recipe.video.codec == "libopenh264" and recipe.profile == profile
+        assert recipe.video.quality == wanted.video.quality + 4 and recipe.video.level == ""
+        assert recipe.problems() == [] and encoder_issues(recipe) == []
+        assert len(notes) == 1 and "OpenH264" in notes[0] and "bigger" in notes[0] and "RPM Fusion" in notes[0]
+        assert any("OpenH264" in warning for warning in recipe.warnings())
+        assert Recipe.from_json(recipe.to_json()) == recipe
+        # With x264 installed nothing is changed.
+        assert FULL.adapt(wanted) == (wanted, [])
+
+
+def test_openh264_is_not_used_where_it_cannot_do_the_job():
+    interlaced = replace(recipe_for("viewing-h264", TFF), deinterlace=Deinterlace(method="none"))
+    deep = replace(interlaced, video=replace(recipe_for("viewing-h264", TFF).video, pix_fmt="yuv422p"))
+    restored = Recipe(
+        category="restored",
+        source=TFF,
+        video=VideoOutput(codec="libx264", quality=14),
+        audio=AudioOutput(codec="flac"),
+        container="mkv",
+    )
+    for recipe in (interlaced, deep, restored):
+        assert FEDORA.adapt(recipe) == (recipe, [])
+        (issue,) = encoder_issues(recipe)
+        assert "x264" in issue and "sudo dnf swap ffmpeg-free ffmpeg --allowerasing" in issue
+    # OpenH264 itself refuses interlaced and 4:2:2 work in plain words.
+    forced = replace(interlaced, video=replace(interlaced.video, codec="libopenh264", quality=22, speed="standard"))
+    assert any("interlaced" in problem.lower() for problem in forced.problems())
+
+
+def test_h265_has_no_stand_in_and_the_message_says_how_to_get_it():
+    recipe = recipe_for("viewing-h265", TFF)
+    assert FEDORA.adapt(recipe) == (recipe, [])
+    (issue,) = encoder_issues(recipe)
+    assert "H.265" in issue and "RPM Fusion" in issue
+    assert "H.264 (OpenH264)" in issue and "AV1 (SVT-AV1)" in issue

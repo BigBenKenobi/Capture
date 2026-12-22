@@ -44,6 +44,11 @@ def _parser() -> argparse.ArgumentParser:
     return parser
 
 
+def _readiness(capabilities, recipe: Recipe):
+    recipe, swaps = capabilities.adapt(recipe)
+    return capabilities.missing(recipe) or (swaps[0] if swaps else "ready")
+
+
 def _convert(args) -> int:
     settings = RunnerSettings.detect(threads=args.threads)
     try:
@@ -58,10 +63,13 @@ def _convert(args) -> int:
                 display_aspect=args.aspect,
             )
             recipe = recipe_for(args.profile, source)
+        recipe, swaps = settings.capabilities.adapt(recipe)
         issues = recipe.problems() + settings.capabilities.missing(recipe, settings.qtgmc_available)
         if issues:
             print("Cannot convert: " + " ".join(issues), file=sys.stderr)
             return 2
+        for swap in swaps:
+            print(swap, file=sys.stderr)
         probe = probe_source(args.source, settings.tools)
         folder = args.folder or jobqueue.default_output_folder(args.source)
         name = args.name or args.source.resolve().parent.name
@@ -102,7 +110,7 @@ def main(argv: list[str] | None = None) -> int:
             "video_encoders": capabilities.usable_video_encoders(),
             "qtgmc": settings.qtgmc_detail,
             "profiles": {
-                profile.id: capabilities.missing(recipe_for(profile.id, SourceInfo(field_order="tff"))) or "ready"
+                profile.id: _readiness(capabilities, recipe_for(profile.id, SourceInfo(field_order="tff")))
                 for profile in PROFILES.values()
             },
         }

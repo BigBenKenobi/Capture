@@ -60,6 +60,7 @@ def make_window(qapp, settings, tmp_path, monkeypatch):
     from capture.ui import main_window
 
     monkeypatch.setenv("CAPTURE_STATE_DIR", str(tmp_path / "state"))
+    monkeypatch.setenv("CAPTURE_CONFIG_DIR", str(tmp_path / "config"))
     monkeypatch.delenv("CAPTURE_SOURCE", raising=False)
     monkeypatch.setattr(main_window, "find_devices", lambda: (None, None))
     windows = []

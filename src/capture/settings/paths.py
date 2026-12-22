@@ -26,3 +26,15 @@ def state_dir():
     """Per-user folder for logs and other application state (XDG state directory)."""
     base = os.environ.get("XDG_STATE_HOME") or str(Path.home() / ".local" / "state")
     return Path(base) / "capture"
+
+
+def config_dir():
+    """Per-user folder for settings (XDG configuration directory).
+
+    ``CAPTURE_CONFIG_DIR`` overrides it, which the tests use.
+    """
+    override = os.environ.get("CAPTURE_CONFIG_DIR")
+    if override:
+        return Path(override)
+    base = os.environ.get("XDG_CONFIG_HOME") or str(Path.home() / ".config")
+    return Path(base) / "capture"

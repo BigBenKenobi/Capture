@@ -1,6 +1,11 @@
 """The window wires the Library to the Edit tab and announces finished work."""
 
+import hashlib
 import json
+import shutil
+import subprocess
+import time
+from pathlib import Path
 
 import pytest
 
@@ -120,3 +125,44 @@ def test_the_queue_shows_why_the_real_convert_tab_refused_a_copy(window, qapp, t
     assert batch.items[0].conversion == "failed"
     assert "field order" in window.queue.list.item(0).text()
     assert not window.queue.copy_timer.isActive()
+
+
+@pytest.mark.ffmpeg
+@pytest.mark.skipif(not shutil.which("ffmpeg"), reason="ffmpeg is needed")
+def test_the_queue_follows_a_viewing_copy_made_by_the_real_convert_tab(window, qapp, tmp_path):
+    """A short real master with a measured field order: the copy is accepted, made and marked done."""
+    folder = tmp_path / "captures" / "Tape-001"
+    master = folder / "master.mkv"
+    master.unlink()
+    subprocess.run(
+        ["ffmpeg", "-v", "error", "-nostdin", "-f", "lavfi", "-i", "testsrc2=size=720x576:rate=25:duration=1"]
+        + ["-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000:duration=1", "-ac", "2"]
+        + ["-vf", "setfield=tff", "-flags", "+ildct+ilme", "-c:v", "ffv1", "-level", "3", "-pix_fmt", "yuv422p"]
+        + ["-c:a", "pcm_s16le", str(master)],
+        check=True,
+    )
+    report = json.loads((folder / "report.json").read_text())
+    report["master"]["field_order"] = {"idet_counts": {"tff": 25, "bff": 0}}
+    (folder / "report.json").write_text(json.dumps(report))
+    before = (hashlib.sha256(master.read_bytes()).hexdigest(), master.stat().st_mtime_ns)
+    # Lossless FFV1 + PCM, which every FFmpeg build can encode.
+    window.convert.profile.setCurrentIndex(window.convert.profile.findData("restored-hq"))
+    batch = window.queue.session()
+    item = batch.add("Wedding")
+    batch.mark_started(item, folder)
+    batch.mark_recorded(item, 1.0, False, folder)
+    finished = []
+    window.queue.batch_finished.connect(lambda *values: finished.append(values))
+
+    window.queue.start_copies()
+    assert batch.items[0].conversion == "running", window.queue.list.item(0).text()
+    limit = time.monotonic() + 120
+    while batch.items[0].conversion == "running":
+        assert time.monotonic() < limit, "the viewing copy did not finish"
+        qapp.processEvents()
+        time.sleep(0.05)
+    assert batch.items[0].conversion == "done", window.queue.list.item(0).text()
+    assert finished == [("conversion", 1, 0)]
+    job = window.queue.converter_jobs(window.convert)[-1]
+    assert Path(job.output).is_file() and Path(job.output) != master
+    assert (hashlib.sha256(master.read_bytes()).hexdigest(), master.stat().st_mtime_ns) == before

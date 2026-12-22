@@ -25,6 +25,9 @@ Work for v0.3 and later goes here.
   QTGMC, picture and sound restoration filters, colour and aspect handling, a persistent
   conversion queue, output validation, conversion records and history, and
   `python -m capture.conversion.cli`. See `docs/restoration-and-export.md`.
+- H.264 export on stock Fedora: where FFmpeg has no x264, H.264 viewing copies are encoded
+  with OpenH264 instead. The app names the encoder and the trade-off (bigger files) before
+  queuing, and explains how to install x264/x265 from RPM Fusion. H.265 has no stand-in.
 - The Convert tab now runs on that engine (`capture.ui.conversion_tab`): export profiles,
   restoration presets with per-filter reset, before/after and split-screen preview, sound
   preview and clipping check, and a queue that survives closing the app, pauses while
@@ -120,6 +123,34 @@ Work for v0.3 and later goes here.
 - An installed copy records to `~/Videos/Capture` by default. A source checkout keeps using
   `<checkout>/captures`, so existing sessions stay visible. A folder chosen in the app is
   remembered as before.
+
+- Release preparation (Milestone 6, first part):
+  - Settings store (`capture.settings.store`): one versioned, atomically written file in
+    `~/.config/capture`, covering every setting in plan section 6.1, with validation, import,
+    export and restore defaults. A damaged settings file is set aside, never deleted.
+    `capture settings` shows and changes settings from a terminal.
+  - First-run setup checks (`capture.firstrun`, `capture setup-check`): FFmpeg presence, version
+    and features, viewing-copy encoders, capture and audio device discovery and permissions,
+    the recording folder, free space, and an optional ten-second test recording, each with a
+    plain-language explanation and fix.
+  - Fedora RPM (`packaging/`): spec, desktop launcher, icon and software-centre metadata, with a
+    reproducible build script. The package has no scripts and owns nothing outside `/usr`.
+  - Package workflow: builds the RPM twice and compares, then tests clean install, upgrade and
+    removal on Fedora 45, proving that an existing recording and settings are byte-identical
+    afterwards. A `v*` tag publishes the RPM, source RPM and checksums as a GitHub release.
+  - Capture is now licensed under GPL-3.0-or-later (`LICENSE`), chosen by the project owner.
+    `docs/licensing.md` reviews the licence of every dependency,
+    with `docs/packaging.md` and `docs/settings-and-setup.md`.
+  - Settings window (Settings button or Ctrl+,) and a first-run setup window that shows the
+    checks in plain language; the window's size, position and tab are remembered.
+  - Interface polish: About box with the licence and Qt notice, keyboard shortcuts (Ctrl+R to
+    start recording, F11 full-screen preview, Ctrl+1 to 9 for tabs, F1 for the guide), names
+    and descriptions for screen readers, visible keyboard focus, a sharper preview on
+    high-DPI screens, and button colours darkened to meet WCAG AA contrast (checked by tests).
+  - The notification, disk-space threshold and "keep the display awake" settings now take
+    effect in the app.
+  - User guide in `docs/guide/`: fourteen guides from quick start to known limitations,
+    installed with the RPM.
 
 ## 0.1.0 (baseline, commit ae43552)
 

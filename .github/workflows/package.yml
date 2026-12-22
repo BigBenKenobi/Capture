@@ -1,0 +1,225 @@
+name: Package
+
+# Builds the Fedora RPM from every change, proves it is reproducible, then installs,
+# upgrades and removes it on a clean Fedora system. A tag such as v0.9.0 also publishes
+# the packages as a GitHub release.
+#
+# What this cannot prove: anything that needs the USB-Live2 or a desktop session. Those
+# checks are listed as pending in docs/packaging.md.
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: package-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build the RPM (twice, and compare)
+    runs-on: ubuntu-latest
+    container: quay.io/fedora/fedora:45
+    timeout-minutes: 20
+    steps:
+      - name: Install build tools
+        run: >
+          dnf -y -q install git tar gzip rpm-build python3-devel python3-pip python3-setuptools
+          python3-wheel python3-numpy desktop-file-utils appstream
+      - uses: actions/checkout@v4
+      - name: Trust the checkout
+        run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+      - name: Build
+        run: packaging/build-rpm.sh dist/rpm
+      - name: Build again from the same commit
+        run: packaging/build-rpm.sh dist/rpm-again
+      - name: Both builds must be identical (reproducible release artifacts)
+        run: |
+          cat dist/rpm/SHA256SUMS
+          if ! diff dist/rpm/SHA256SUMS dist/rpm-again/SHA256SUMS; then
+            echo "::error::Two builds of the same commit differ."
+            for package in dist/rpm/*.rpm; do
+              rpm -qp --xml "$package" > first.xml
+              rpm -qp --xml "dist/rpm-again/$(basename "$package")" > second.xml
+              diff first.xml second.xml | head -80 || true
+            done
+            exit 1
+          fi
+      - name: Build the next release number, for the upgrade test
+        run: CAPTURE_RELEASE=2 packaging/build-rpm.sh dist/rpm-upgrade
+      - name: Describe the package
+        run: |
+          package=$(ls dist/rpm/*.noarch.rpm)
+          {
+            echo "== information"; rpm -qp --info "$package"
+            echo "== requires";    rpm -qp --requires "$package"
+            echo "== recommends";  rpm -qp --recommends "$package"
+            echo "== scripts (must be empty)"; rpm -qp --scripts --triggers "$package"
+            echo "== files";       rpm -qlp "$package"
+          } | tee dist/rpm/package-contents.txt
+          # Recordings and settings must survive upgrades and removal: the package may not
+          # run any script and may not own anything outside /usr.
+          test -z "$(rpm -qp --scripts --triggers "$package")"
+          ! rpm -qlp "$package" | grep -v '^/usr/'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: capture-rpm
+          path: dist/rpm/
+          if-no-files-found: error
+          retention-days: 30
+      - uses: actions/upload-artifact@v4
+        with:
+          name: capture-rpm-upgrade
+          path: dist/rpm-upgrade/
+          if-no-files-found: error
+          retention-days: 7
+
+  install:
+    name: Clean install, upgrade and removal on Fedora
+    needs: build
+    runs-on: ubuntu-latest
+    container: quay.io/fedora/fedora:45
+    timeout-minutes: 40
+    env:
+      QT_QPA_PLATFORM: offscreen
+      PYTHONDONTWRITEBYTECODE: "1"
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: capture-rpm
+          path: rpm
+      - uses: actions/download-artifact@v4
+        with:
+          name: capture-rpm-upgrade
+          path: rpm-upgrade
+      - name: Put a recording and settings in place first
+        run: |
+          mkdir -p "$HOME/Videos/Capture/tape-001" "$HOME/.config/capture"
+          head -c 1048576 /dev/urandom > "$HOME/Videos/Capture/tape-001/master.mkv"
+          echo '{"schema_version": 1}' > "$HOME/Videos/Capture/tape-001/session.json"
+          cat > "$HOME/.config/capture/settings.json" <<'JSON'
+          {"schema": "capture.settings", "schema_version": 1, "settings": {"notifications": {"sound": true}}}
+          JSON
+          (cd "$HOME" && sha256sum Videos/Capture/tape-001/*) | tee /tmp/before.sha256
+      - name: Clean install (dnf resolves every dependency from Fedora alone)
+        run: |
+          test ! -e /usr/bin/capture
+          dnf -y -q install ./rpm/capture-vhs-*.noarch.rpm
+          rpm -q capture-vhs ffmpeg-free python3-pyside6 python3-numpy v4l-utils alsa-utils
+      - name: Record the licence of every dependency, from Fedora's package data
+        run: |
+          for package in capture-vhs python3 python3-pyside6 python3-numpy ffmpeg-free libavcodec-free \
+                         v4l-utils alsa-utils coreutils qt6-qtbase; do
+            rpm -q --qf '%{NAME} %{VERSION}: %{LICENSE}\n' "$package" || true
+          done | tee dependency-licences.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dependency-licences
+          path: dependency-licences.txt
+          retention-days: 30
+      - name: The installed app starts and passes its own checks
+        run: |
+          capture --version
+          capture check-ffmpeg --hardware
+          capture settings show | grep 'notifications.sound = true'
+          capture setup-check --technical
+          dnf -y -q install desktop-file-utils
+          desktop-file-validate /usr/share/applications/io.github.bigbenkenobi.Capture.desktop
+          test -f /usr/share/icons/hicolor/scalable/apps/io.github.bigbenkenobi.Capture.svg
+          test -f /usr/share/metainfo/io.github.bigbenkenobi.Capture.metainfo.xml
+      - name: A test recording with the installed recorder (generated signal)
+        run: capture setup-check --test-recording --no-hardware --technical
+      - name: The window opens (offscreen)
+        run: |
+          python3 - <<'PY'
+          from PySide6.QtCore import QSettings, QTimer
+          from PySide6.QtWidgets import QApplication
+          import tempfile, capture
+          from capture.ui import main_window
+          assert capture.__file__.startswith("/usr/lib"), capture.__file__
+          app = QApplication(["capture"])
+          settings = QSettings(tempfile.mkdtemp() + "/s.ini", QSettings.Format.IniFormat)
+          window = main_window.MainWindow(settings)
+          window.show()
+          QTimer.singleShot(3000, window.close)
+          QTimer.singleShot(8000, app.quit)
+          app.exec()
+          print("Window opened and closed.")
+          PY
+      - name: Install test tools
+        run: dnf -y -q install git tar python3-pytest dejavu-sans-fonts procps-ng
+      - uses: actions/checkout@v4
+        with:
+          path: source
+      - name: Run the test suite against the installed package
+        working-directory: source
+        run: |
+          # -o pythonpath= drops src/ from the path, so the tests import /usr/lib/.../capture.
+          python3 -m pytest -q -o pythonpath= -p no:cacheprovider --basetemp=/tmp/pytest-installed 2>&1 | tee /tmp/pytest-installed.log
+          exit ${PIPESTATUS[0]}
+        shell: bash
+      - name: Upgrade to the next release
+        run: |
+          # The recording must be untouched since before the first install. The settings file is
+          # compared from here on: opening the window above saved its size there, as it should,
+          # and the person's own choice (the sound) must still be in it.
+          grep -q '"sound": true' "$HOME/.config/capture/settings.json"
+          (cd "$HOME" && sha256sum .config/capture/settings.json) | tee /tmp/settings.sha256
+          dnf -y -q install ./rpm-upgrade/capture-vhs-*.noarch.rpm
+          rpm -q --qf '%{RELEASE}\n' capture-vhs | grep '^2\.'
+          test "$(rpm -qa capture-vhs | wc -l)" = 1
+          capture --version
+          capture settings show | grep 'notifications.sound = true'
+          rpm -V capture-vhs
+          (cd "$HOME" && sha256sum -c /tmp/before.sha256 /tmp/settings.sha256)
+      - name: Remove the package
+        run: |
+          dnf -y -q remove capture-vhs
+          test ! -e /usr/bin/capture
+          test ! -e /usr/share/applications/io.github.bigbenkenobi.Capture.desktop
+          leftovers=$(find /usr/lib/python3*/site-packages -maxdepth 1 -name 'capture*' || true)
+          test -z "$leftovers" || { echo "Left behind: $leftovers"; exit 1; }
+      - name: Recordings and settings are exactly as they were
+        run: cd "$HOME" && sha256sum -c /tmp/before.sha256 /tmp/settings.sha256
+      - name: Keep the logs when something fails
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: package-diagnostics-${{ github.run_id }}
+          path: /tmp/pytest-installed.log
+          if-no-files-found: ignore
+          retention-days: 14
+
+  release:
+    name: Publish the tagged release
+    needs: [build, install]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: capture-rpm
+          path: rpm
+      - name: The tag must match the application version
+        run: |
+          version=$(sed -n 's/^__version__ = "\(.*\)"$/\1/p' src/capture/__init__.py)
+          python3 packaging/release_tools.py check-tag "$GITHUB_REF_NAME" "$version"
+          python3 packaging/release_tools.py notes CHANGELOG.md "$version" > release-notes.md
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+      - name: Create the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          prerelease=""
+          case "$VERSION" in *a[0-9]*|*b[0-9]*|*rc[0-9]*) prerelease="--prerelease" ;; esac
+          gh release create "$GITHUB_REF_NAME" rpm/*.rpm rpm/SHA256SUMS \
+            --title "Capture $VERSION" --notes-file release-notes.md --verify-tag $prerelease

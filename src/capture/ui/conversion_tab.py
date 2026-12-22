@@ -682,13 +682,15 @@ class ConvertTab(QWidget):
         self.profile_note.setText(PROFILES[recipe.profile].description)
         self.store.setValue("convert_recipe", recipe.to_json())
         self.warning.setText(" ".join(self.problems(recipe)))
-        notes = list(recipe.warnings())
+        notes = self.runner.capabilities.adapt(recipe)[1] + list(recipe.warnings())
         if recipe.deinterlace.method == "qtgmc" and not self.runner.qtgmc_available:
             notes.append(f"{self.runner.qtgmc_detail} {recipe.deinterlace.fallback.upper()} will be used instead.")
         self.note.setText(" ".join(notes))
         self.preview_timer.start()
 
     def problems(self, recipe: Recipe) -> list[str]:
+        """What stops these settings from running here, after any encoder stand-in."""
+        recipe, _ = self.runner.capabilities.adapt(recipe)
         return recipe.problems() + self.runner.capabilities.missing(recipe, self.runner.qtgmc_available)
 
     def apply_profile(self, *_) -> None:
@@ -866,6 +868,8 @@ class ConvertTab(QWidget):
         if issues:
             QMessageBox.warning(self, "Check settings", " ".join(issues))
             return None
+        # Queue what will really run, so the queue, the record and the history all name the true encoder.
+        recipe, _ = self.runner.capabilities.adapt(recipe)
         source = Path(source)
         try:
             probe = self.probe if self.source == source and self.probe else probe_source(source, self.runner.tools)
@@ -880,21 +884,42 @@ class ConvertTab(QWidget):
             self.toggle_queue()
         return job
 
-    def recorded(self, path, passed) -> None:
-        """Called after each recording: queue a copy when the recording verified and auto-convert is on."""
-        if not (passed and self.auto.isChecked()):
-            return
+    def queue_recording(self, path, start: bool = True) -> tuple[Job | None, str]:
+        """Queue a copy of the recording in ``path`` with the current settings and its own field order.
+
+        Never shows a dialog.  Returns the new job, or ``None`` with the reason in plain words
+        (for example that the recording's field order is not known yet).
+        """
         master = Path(path) / "master.mkv"
         order, _ = recording_field_order(Path(path))
         recipe = self.recipe.with_source(
             field_order=order, field_order_evidence="this recording's calibration" if order != "unknown" else ""
         )
-        if self.problems(recipe):
-            # Never interrupt a capture session with a dialog; say why in the log and the status line.
-            log.warning("Automatic conversion of %s skipped: %s", master, " ".join(self.problems(recipe)))
-            self.queue_status.setText("Automatic conversion skipped: " + " ".join(self.problems(recipe)))
+        issues = self.problems(recipe)
+        if issues:
+            return None, " ".join(issues)
+        recipe, _ = self.runner.capabilities.adapt(recipe)
+        try:
+            probe = probe_source(master, self.runner.tools)
+            job = self.jobs_queue.add(
+                master, recipe, name=session_name(master), duration=probe.duration, source_bytes=master.stat().st_size
+            )
+        except (ConversionError, QueueError, OSError) as error:
+            return None, str(error)
+        self.refresh_queue()
+        if start and not self.running():
+            self.toggle_queue()
+        return job, ""
+
+    def recorded(self, path, passed) -> None:
+        """Called after each recording: queue a copy when the recording verified and auto-convert is on."""
+        if not (passed and self.auto.isChecked()):
             return
-        self.add(master, session_name(master), recipe, start=True)
+        job, reason = self.queue_recording(path)
+        if job is None:
+            # Never interrupt a capture session with a dialog; say why in the log and the status line.
+            log.warning("Automatic conversion of %s skipped: %s", Path(path) / "master.mkv", reason)
+            self.queue_status.setText("Automatic conversion skipped: " + reason)
 
     def selected(self) -> Job | None:
         row = self.queue.currentRow()
@@ -972,6 +997,8 @@ class ConvertTab(QWidget):
         size = job.output_bytes if job.state == DONE else job.estimated_bytes
         size_text = f" · {'' if job.state == DONE else 'about '}{size / 1e9:.2f} GB" if size else ""
         profile = PROFILES.get(job.recipe.get("profile", ""), PROFILES["custom"]).title
+        if job.recipe.get("video", {}).get("codec") == "libopenh264":
+            profile += ", OpenH264"
         return f"{job.name}  →  {Path(job.output).name}   [{profile}]   {detail}{size_text}"
 
     def refresh_queue(self) -> None:
