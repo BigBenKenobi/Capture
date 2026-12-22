@@ -19,8 +19,8 @@ A synthetic pass is not hardware verification.
 | 2.4 Disk-space protection | `capture.reliability.disk` | pass | yes: check before recording, safe stop during | pending |
 | 2.5 Crash recovery | `capture.recovery` | pass | yes: found at startup, Recover button, and the command line | pending |
 | 2.6 Suspend inhibition | `capture.reliability.inhibit` | pass (stand-in for `systemd-inhibit`) | yes: held for each recording | pending |
-| 2.7 Background verification queue | `capture.reliability.jobs` | pass | not yet | pending |
-| 2.8 Workload management | `capture.reliability.workload` | pass | not yet | pending |
+| 2.7 Background verification queue | `capture.reliability.jobs`, `capture.verification`, `capture.ui.background_checks` | pass | yes: every recording's check is a queued background job | pending |
+| 2.8 Workload management | `capture.reliability.workload` | pass | yes for checks; conversions use their own queue and are not governed yet | pending |
 | 2.11 Failure-injection matrix | `tests/reliability/` | pass, 12 of 12 rows | n/a | pending |
 | 2.12 Hardware verification | n/a | n/a | n/a | pending |
 
@@ -36,10 +36,9 @@ With Python 3.15's larger default buffer the file was only written every 128 KiB
 which made the live numbers lag and would have lost the last seconds of packet evidence in a crash. What
 is written is unchanged.
 
-Still to connect or build: the background verification queue and workload governor (verification still
-runs straight after each recording), continuation as a new part after a disconnection, the device picker
-and device test function (2.3), a display-awake setting, and the recording-plus-verification and
-recording-plus-conversion load tests (2.8).
+Still to connect or build: continuation as a new part after a disconnection, the device picker and
+device test function (2.3), a display-awake setting, putting the Convert tab's queue under the workload
+governor, and the recording-plus-conversion load test (2.8).
 
 A stop forced by low disk space or a vanished drive is stored as an **interrupted** recording, not a
 normal end, even though the master is finalised cleanly and can pass its check.
@@ -187,6 +186,36 @@ checks this. To verify on Fedora: that GNOME's automatic suspend honours the loc
   conversion, restoration, thumbnails, indexing). All background work pauses when the master has not grown
   for 1.5 s, disk space is critical, a proven capture fault is active, frames go missing, or the load
   average is above 85% of the CPUs. It resumes after 30 calm seconds.
+
+### How the window uses them
+
+When a recording stops, the recorder finishes the file, saves its report and returns the window to
+"Ready" at once: the next tape can start while the last one is checked. The check itself is unchanged
+(full decode with CRC checking, comparison with the input audit, timing checks, then provenance and
+checksums); it now runs as its own process, `python -m capture.verification <session folder>`, queued in
+`<state folder>/background-checks.json` and logged under `<state folder>/logs/checks/`.
+
+- Until the check reaches a verdict the session's integrity is `pending` or `checking`, `tape.json` says
+  `"checks": "pending"`, the Record tab says "Saved. The master is being checked in the background", and
+  nothing announces the recording as checked. The Library lists it straight away.
+- While another recording runs, at most one check runs beside it and it is paused the moment the
+  recording shows strain (see the governor's rules above).
+- A check cut off by closing the app, a crash or a power cut starts again from the beginning at the next
+  start. Its half-written derived files (`decoded.framehash`, `decode.log`, `master-metadata.json`) are
+  removed first; the master and the capture evidence are never touched. A finished recording found at
+  startup without a verdict is queued the same way.
+- A check that cannot run to the end (it crashed, or its files are unreadable) leaves the session
+  `inconclusive`, never passed, with the reason shown and kept in the log. It is tried again at the next
+  start.
+- Closing the window is refused only while a recording is in progress. With only a check running the
+  window closes and the check is queued again.
+
+Tests: `tests/gui/test_background_checks.py` (queue, pause under strain, one job beside a recording,
+restart after an interruption, postponing, a failed check never reading as passed) with stand-in check
+commands, `tests/reliability/test_verification.py` (refusals), and in `tests/gui/test_recording.py` the
+real recorder and real check on the test signal, including recording a second tape while the first is
+being checked with no missing frames (CI only: needs FFmpeg 7.1 or newer). None of this is a hardware
+result.
 
 ## Failure-injection matrix (2.11)
 

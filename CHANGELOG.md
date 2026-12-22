@@ -44,7 +44,10 @@ Work for v0.3 and later goes here.
     clock, device connection and plain-language signal warnings. Signal events are saved to
     `evidence/signal-events.json`.
   - The computer is kept from suspending while recording, and released even after a crash.
-  - Persistent background job queue and workload governor (not yet used by the window).
+  - The post-capture check runs in the background, so the next tape can start as soon as the
+    last one is saved. A recording is never shown as checked before its check has finished, the
+    check pauses if the new recording shows any strain, and an interrupted check starts again
+    the next time the app runs. `python -m capture.verification <session>` runs it by hand.
   - Failure-injection tests for all twelve scenarios in the plan. Hardware checks are pending.
 
 - Calibration tools (`capture.calibration`, Milestone 3), usable from
