@@ -260,3 +260,44 @@ def test_interrupted_tape_can_be_continued_as_a_linked_part_without_touching_the
     assert record.continue_button.isHidden()
     assert faults.sha256(first / "master.mkv") == before
     assert sorted(path.name for path in args.output.iterdir()) == ["part.json"]  # nothing else was made up
+
+
+@pytest.mark.ffmpeg
+@pytest.mark.skipif(not shutil.which("ffmpeg"), reason="FFmpeg is required")
+def test_signal_loss_is_shown_as_its_own_outcome_with_the_times_and_never_as_a_plain_pass(make_tab):
+    import json
+
+    from capture.metadata.states import IntegrityState, SignalQualityState
+    from capture.recording import lifecycle
+
+    record = make_tab([LIVE2])
+    session = faults.complete_session(record.root / "holiday-1992")
+    report = json.loads((session / "report.json").read_text())
+    report.update(
+        automatic_checks="signal_loss",
+        master={"video": {"discontinuities": 7}, "audio": {"discontinuities": 0}},
+        signal_loss={
+            "explained": True,
+            "losses": [{"start": 33.0, "end": 48.4}, {"start": 64.8, "end": 77.7}],
+            "video_seconds_missing": 0.278,
+        },
+    )
+    (session / "report.json").write_text(json.dumps(report))
+    lifecycle.checking_finished(session, report)
+    announced = []
+    record.recorded.connect(lambda folder, passed: announced.append(passed))
+    record.output, record.tape_info = session, {"tape": "Holiday 1992"}
+    record.show_outcome(session, report)
+
+    text = record.result.text()
+    assert "picture signal was lost" in text and "Saved and checked" not in text
+    assert "0:00:33 to 0:00:48" in text and "0:01:04 to 0:01:17" in text
+    assert "7 pictures are missing" in text and "sound is complete" in text
+    assert not record.copy_details.isHidden()
+    state = load_session(session).state
+    assert (state.integrity, state.signal_quality) == (IntegrityState.PASSED, SignalQualityState.SEVERE)
+    assert (
+        state.summary() != f"{state.recording.label}  ·  {state.integrity.label}"
+    )  # the list shows the signal problem
+    assert json.loads((session / "tape.json").read_text())["checks"] == "signal_loss"
+    assert announced == [True]  # the master itself is verified, so later steps may use it

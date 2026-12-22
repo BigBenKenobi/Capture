@@ -82,6 +82,11 @@ Work for v0.3 and later goes here.
     option to keep the screen on, and "Continue this tape as a new part" after an
     interrupted recording.
   - Conversions pause by themselves while a recording shows strain and carry on afterwards.
+  - Found on the USB-Live2: its sound carries a constant offset, so silence was never detected
+    and the meters could not fall. Levels are now measured with the offset removed (the
+    master is unchanged). A picture signal that drops out and returns no longer fails the
+    check when every gap matches a noted loss: the result is "Saved, but the picture signal
+    was lost", with the times. Unexplained gaps still fail.
   - Failure-injection tests for all twelve scenarios in the plan. Hardware checks are pending.
 
 - Calibration tools (`capture.calibration`, Milestone 3), usable from

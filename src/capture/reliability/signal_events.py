@@ -18,6 +18,7 @@ Events are saved in the shared ``capture.signal-events`` format: one interval
 per disturbance, whose ``end`` is the moment the signal recovered.
 """
 
+import math
 import sys
 from array import array
 from dataclasses import dataclass, field
@@ -56,8 +57,11 @@ class SignalConfig:
     flat_deviation: float = 6.0  # luma standard deviation below this is a featureless picture
     frozen_difference: float = 0.6  # mean absolute luma change between frames
     blue_dominance: float = 60.0  # blue above red and green by at least this much
-    # Sound thresholds on 16-bit peaks.
-    silence_peak: int = 48  # about -57 dBFS
+    # Sound thresholds. Silence is judged on the level with any constant offset removed
+    # (RMS, in 16-bit counts): capture devices such as the USB-Live2 add a large steady
+    # offset to the sound, so the raw peak never falls even with the leads unplugged.
+    silence_level: float = 58.0  # about -55 dBFS RMS
+    silence_peak: int = 48  # about -57 dBFS; used only when no offset-free level is given
     clip_peak: int = 32700
 
 
@@ -102,6 +106,64 @@ def analyse_audio(samples):
         return 0, 0
     left, right = values[0::2], values[1::2]
     return max(max(left), -min(left)), max(max(right), -min(right))
+
+
+@dataclass
+class AudioLevel:
+    """One block of meter audio. ``peak`` values are raw (what clips); the rest have the
+    channel's constant offset removed (what is heard)."""
+
+    left_peak: int
+    right_peak: int
+    left_ac_peak: float
+    right_ac_peak: float
+    left_rms: float
+    right_rms: float
+    left_offset: float
+    right_offset: float
+
+    @property
+    def loudest_rms(self):
+        return max(self.left_rms, self.right_rms)
+
+
+class LevelTracker:
+    """Measure meter audio with each channel's constant (DC) offset removed.
+
+    The offset is followed slowly (about a second), so it is removed without
+    removing low notes. Nothing here changes what is recorded: the master keeps
+    the device's samples exactly as they arrived.
+    """
+
+    def __init__(self, rate=8000, settle_seconds=1.0):
+        self.rate, self.settle = rate, settle_seconds
+        self.offset = [None, None]
+
+    def feed(self, samples):
+        """``samples``: interleaved signed 16-bit stereo. Returns an :class:`AudioLevel`, or ``None`` if empty."""
+        values = array("h")
+        values.frombytes(samples[: len(samples) - len(samples) % 4])
+        if sys.byteorder == "big":
+            values.byteswap()
+        if not values:
+            return None
+        measured = []
+        for channel in (0, 1):
+            data = values[channel::2]
+            mean = sum(data) / len(data)
+            if self.offset[channel] is None:
+                self.offset[channel] = mean
+            else:
+                weight = min(1.0, len(data) / (self.rate * self.settle))
+                self.offset[channel] += (mean - self.offset[channel]) * weight
+            offset = self.offset[channel]
+            # sum((x - o)^2) = sum(x^2) - 2 o sum(x) + n o^2, without a Python-level loop per sample
+            squares = sum(map(int.__mul__, data, data)) - 2 * offset * mean * len(data) + len(data) * offset * offset
+            highest, lowest = max(data), min(data)
+            measured.append((max(highest, -lowest), max(highest - offset, offset - lowest),
+                             math.sqrt(max(0.0, squares) / len(data)), offset))  # fmt: skip
+        (lp, lac, lrms, lo), (rp, rac, rrms, ro) = measured
+        return AudioLevel(lp, rp, lac, rac, lrms, rrms, lo, ro)
 
 
 @dataclass
@@ -221,12 +283,17 @@ class SignalMonitor:
         self._picture_lost = blank or blue
         self._combined(now)
 
-    def audio_levels(self, now, left_peak, right_peak):
-        """Feed the peak of each channel for one block of meter audio."""
+    def audio_levels(self, now, left_peak, right_peak, level=None):
+        """Feed one block of meter audio: the raw peak of each channel and, when measured,
+        its offset-free ``level`` (RMS counts). Clipping is judged on the raw peak, silence on the level."""
         c = self.config
         loudest = max(left_peak, right_peak)
         detail = {"left_peak": left_peak, "right_peak": right_peak}
-        self._silent = loudest < c.silence_peak
+        if level is None:
+            self._silent = loudest < c.silence_peak
+        else:
+            self._silent = level < c.silence_level
+            detail["level_rms"] = round(level, 1)
         self._apply("audio_silence", now, self._silent, SUSPECTED, "info", 0.4, detail)
         self._apply("audio_clipping", now, loudest >= c.clip_peak, PROVEN, "warning", 1.0, detail)
         self._combined(now)
