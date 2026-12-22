@@ -1,0 +1,237 @@
+# Recording reliability (Milestone 2)
+
+This page covers what protects a recording when something goes wrong: what is built, how each part
+was tested, and what is still pending. Three levels of evidence are kept apart throughout:
+
+- **Synthetic**: automated tests with generated picture and sound. Run in CI. No capture hardware.
+- **Hardware**: on the Fedora workstation with the USB-Live2. **Pending for everything on this page.**
+- **Real VHS**: with a deck and tapes. Pending.
+
+A synthetic pass is not hardware verification.
+
+## Status in one view
+
+| Plan section | Built | Synthetic tests | Connected to the recorder and window | Hardware |
+| --- | --- | --- | --- | --- |
+| 2.1 Health numbers | `capture.reliability.health` | pass | yes: Status panel while recording | pending |
+| 2.2 Signal-loss events | `capture.reliability.signal_events` | pass | yes: live warnings, saved with the session | pending |
+| 2.3 Device presence, identity, continuation parts | `capture.reliability.device` | pass | presence and identity yes; continuation parts not yet | pending |
+| 2.4 Disk-space protection | `capture.reliability.disk` | pass | yes: check before recording, safe stop during | pending |
+| 2.5 Crash recovery | `capture.recovery` | pass | yes: found at startup, Recover button, and the command line | pending |
+| 2.6 Suspend inhibition | `capture.reliability.inhibit` | pass (stand-in for `systemd-inhibit`) | yes: held for each recording | pending |
+| 2.7 Background verification queue | `capture.reliability.jobs` | pass | not yet | pending |
+| 2.8 Workload management | `capture.reliability.workload` | pass | not yet | pending |
+| 2.11 Failure-injection matrix | `tests/reliability/` | pass, 12 of 12 rows | n/a | pending |
+| 2.12 Hardware verification | n/a | n/a | n/a | pending |
+
+`capture.recording.guard.RecordingGuard` is the single connection point: it takes the three callbacks the
+recorder already provides (preview frame, meter audio, status) and drives the marker, suspend lock, disk
+monitor, signal events, health numbers and device check from them, so the engine does not change. Two
+tests run it against the real recorder with generated input (they need FFmpeg 7.1 or newer, so they run in
+CI). The app window creates one for every recording; `tests/gui/test_reliability_window.py` records the
+test signal through the window and checks the live numbers, the marker, and a low-disk stop.
+
+One line of the engine changed for this: the master observer now writes `packets.jsonl` line by line.
+With Python 3.15's larger default buffer the file was only written every 128 KiB (about every 12 seconds),
+which made the live numbers lag and would have lost the last seconds of packet evidence in a crash. What
+is written is unchanged.
+
+Still to connect or build: the background verification queue and workload governor (verification still
+runs straight after each recording), continuation as a new part after a disconnection, the device picker
+and device test function (2.3), a display-awake setting, and the recording-plus-verification and
+recording-plus-conversion load tests (2.8).
+
+A stop forced by low disk space or a vanished drive is stored as an **interrupted** recording, not a
+normal end, even though the master is finalised cleanly and can pass its check.
+
+All modules use the Python standard library only.
+
+## Crash recovery
+
+```sh
+python -m capture.recovery ~/Videos/Capture            # list sessions and what is wrong with them
+python -m capture.recovery ~/Videos/Capture --recover  # salvage those that need it
+```
+
+**Finding interrupted sessions.** `scan_library()` reads each session folder and never changes
+anything. A session is interrupted when its master was never finalised, the recorder never saved
+`report.json`, FFmpeg did not shut down cleanly, or a recording marker was left by a process that no
+longer exists. Damaged or missing JSON files are listed as problems on that session and never stop the
+scan. Sessions written by the existing recorder (no marker) are recognised.
+
+**Why a header check.** ffprobe reports a plausible duration for a master that was never finalised (it
+estimates one from the bitrate), so a positive duration does not prove a master is complete. FFmpeg
+writes the Matroska Segment size only with the trailer; `container_state()` reads that field and
+distinguishes `finalized`, `unfinalized` and `truncated`. The existing final check
+("Master has no finalized duration") has this weakness and should use `container_state()` when the
+modules are connected.
+
+**Salvage.** `recover_session()`:
+
+1. Opens the master read-only. It is never an output of any command, and its size and modification time
+   (optionally its SHA-256, `--hash-master`) are compared before and after.
+2. Creates a new folder `recovery/attempt-NNN/`. An attempt never reuses or overwrites an earlier one, so
+   recovery can be retried.
+3. Stream-copies the surviving FFV1 and PCM packets into `recovered.mkv` (no re-encode), which rebuilds
+   the duration and seek index.
+4. Decodes the copy completely with FFV1 slice CRC checking.
+5. Compares it packet by packet (content hash and timestamps) with `source.framehash`, the input audit
+   the recorder flushes while it runs. The audit and the master end at slightly different points after a
+   crash; packets beyond the common part are counted on both sides and listed as unverifiable.
+6. Writes `recovery.json` in the attempt folder and appends to `reports/recovery-history.json`.
+
+A recovered recording has recording state `recovered` and integrity state `inconclusive` at best
+(`failed` if content differs from the audit or CRC errors are found). It is never marked as a clean,
+uninterrupted capture: nothing can show what the device delivered after the last surviving packet.
+
+**Recording marker.** `RecordingMarker` writes `recording.marker.json` (process id, process start time,
+boot id) when recording starts and removes it after the report is saved. A live marker makes the scan
+report the session as `active` and makes recovery refuse to run.
+
+### Segmented recording: evaluated, not adopted
+
+The question was whether splitting the master into segments would improve recovery. Finding: no, for the
+current design. The master is already written in 100 ms Matroska clusters with every packet flushed, so
+a hard kill loses well under a second: the test
+`test_survived_duration_is_close_to_the_moment_of_the_crash` kills FFmpeg with SIGKILL and requires the
+salvaged video to end within half a second of the last audited frame. Segmenting would add file
+boundaries that the content and timing audit, the growing-file observer and the end-coverage check all
+have to be taught about, which risks the guarantees the plan says to preserve, for no measurable gain.
+What segments would protect against is damage to the middle of one large file; the archival checksums
+and verified backups (2.9) address that better. Revisit only if hardware testing shows losses that
+cluster flushing does not explain.
+
+## Disk-space protection
+
+- `estimate_bytes()` and `preflight()`: space needed for a recording (3.2 MB/s measured, plus 25% for
+  noisy tape) against free space minus the reserve. Reports a missing or read-only folder in plain words.
+- `DiskMonitor.sample()`: called about once a second. Uses the measured growth of the master, never less
+  than half the expected rate, to estimate the time left. Levels: `ok`, `warning` (30 minutes left by
+  default), `critical` (10 minutes), `stop`.
+- **Finalisation reserve** (512 MB by default): `stop` is raised while the reserve is still free, so
+  FFmpeg can write the trailer and the app its reports. Thresholds are a `DiskPolicy` for the settings page.
+- A drive that disappears or turns read-only gives `stop` with a message that what was written is kept.
+- `classify_write_error()` names the cause from an `OSError` or FFmpeg's log: `disk_full`, `read_only`,
+  `storage_disconnected`.
+- `new_session_folder()` and `refuse_overwrite()`: an existing folder or file is never reused.
+
+**Observed:** when writes to the master fail, FFmpeg 6.1 logs the error but keeps running, because its
+other outputs still work, while FFmpeg 9.0.3 (CI) exits with an error. The recorder must therefore handle
+both: stop on "the master stopped growing" and treat an unexpected exit as an interruption. The disk-full
+test accepts either and requires the surviving footage to be recoverable.
+
+## Signal events
+
+`SignalMonitor` keeps two kinds of evidence apart:
+
+| Kind | Source | Certainty | Meaning |
+| --- | --- | --- | --- |
+| `write_stall`, `missing_frames`, `audio_missing` | packet times seen in the master file | proven | a capture fault |
+| `timestamp_discontinuity` | stored timestamps | proven | timing jumped |
+| `audio_clipping` | level meter | proven | input too loud |
+| `blank_video`, `blue_screen`, `frozen_video`, `audio_silence`, `signal_loss` | preview picture and level meter | suspected | could be the tape's own content |
+
+Suspected events need to last (2 s for blank or blue, 5 s frozen, 10 s silence), start at severity `info`
+and only become a `warning` after 30 s. They never count as device failures and never pause background
+work. Missing preview frames prove nothing, because the preview is allowed to drop frames.
+
+Each disturbance is one event whose `start` is when it began and whose `end` is when the signal recovered
+(`null` if it had not recovered when recording stopped). Recording continues throughout. Events are saved
+to `evidence/signal-events.json` in the `capture.signal-events` format shared with the quality timeline.
+The monitor reads only the 320x240 preview frame (a 432-sample grid) and the 8 kHz meter audio, so it
+cannot slow the recording.
+
+Thresholds for black level, blue dominance and silence are first estimates from generated pictures. They
+need tuning against the USB-Live2's real no-signal output and real tape noise.
+
+## Health numbers
+
+`HealthTracker.packet()` takes the packet records the master observer already produces;
+`snapshot()` returns everything the dashboard in 2.1 lists: duration, master size, write rate and time
+since the last write, free space and recording time left, frame and sample counts, measured frame rate,
+`missing_frames` (proven, from timestamp gaps) and `suspected_repeats` (from picture analysis) as
+separate fields, timestamp discontinuities, audio clock deviation, levels, clipping, silence, active
+signal events and device connection.
+
+## Devices
+
+- `DevicePresence`: whether the V4L2 node and ALSA card still exist.
+- `hardware_identity()`: USB vendor and product id, serial number or port, and driver, from sysfs. Works
+  for any V4L2 USB device.
+- `classify_capture_failure()`: reads FFmpeg's log for `device_disconnected` and the storage causes. The
+  exact lines FFmpeg prints when the USB-Live2 is unplugged are not yet confirmed on hardware.
+- `continuation_folder()`: after an interruption, creates `<Tape> part N` and links the parts with a
+  small `part.json` in each. The earlier part's recordings are not touched.
+
+## Suspend
+
+`SuspendInhibitor` takes a logind lock through `systemd-inhibit --what=sleep --mode=block` for the length
+of a recording. Screen locking is unaffected. `display_awake=True` adds `idle`.
+
+The lock is owned by a helper process that only reads from a pipe held by the app. If the app exits,
+crashes or is killed, the pipe closes and the lock is released; a test kills the app with SIGKILL and
+checks this. To verify on Fedora: that GNOME's automatic suspend honours the lock, and whether
+`idle` keeps the display on under GNOME or a session-level inhibit is needed as well.
+
+## Background jobs and workload
+
+- `JobQueue`: one JSON file, rewritten atomically. Pending work survives restarts. A job that was running
+  when the app died is found at the next start: the orphaned process is stopped, its partial outputs are
+  removed, and it is queued again. Jobs may never list a master or evidence file as an output.
+- `BackgroundRunner`: runs jobs as separate processes at `nice 19` and idle I/O class, reads progress,
+  pauses and resumes them (SIGSTOP/SIGCONT), and records failures on the job. A failing job cannot raise
+  into the recorder.
+- `integrity_state()`: `pending` or `checking` until the verification job has finished, including while
+  postponed. A recording awaiting verification is never shown as verified.
+- `WorkloadGovernor`: one background job while recording, most important kind first (verification,
+  conversion, restoration, thumbnails, indexing). All background work pauses when the master has not grown
+  for 1.5 s, disk space is critical, a proven capture fault is active, frames go missing, or the load
+  average is above 85% of the CPUs. It resumes after 30 calm seconds.
+
+## Failure-injection matrix (2.11)
+
+`tests/reliability/test_failure_matrix.py` has one test per row. Fixtures are in
+`tests/reliability/faults.py`; they record generated PAL-shaped picture and sound with the recorder's
+master settings and then break things.
+
+| Failure | Expected outcome | How it is injected | Synthetic | Hardware |
+| --- | --- | --- | --- | --- |
+| Application crash | Interrupted session discovered | FFmpeg killed, marker of a dead process left | pass | pending |
+| FFmpeg crash | Surviving files preserved | SIGKILL mid-recording; every file hashed before and after recovery | pass | pending |
+| USB removal | Partial recording retained | Recorder killed with the kernel's "No such device" in the log | pass (stand-in) | pending |
+| Composite removal | Disturbance recorded and handled | Programme, then blue screen and silence | pass | pending |
+| Signal restored | Recovery detected | Programme returns; event gets its end time | pass | pending |
+| Low disk space | Controlled recording stop | Free space counted down against a real growing master | pass | pending |
+| Disk full | Recoverable files preserved | Master writes fail mid-recording (file size limit); real ENOSPC message via `/dev/full` | pass | pending |
+| Storage disconnected | Clear failure and recovery state | Folder disappears | pass | pending |
+| Corrupted metadata | Library remains operational | Garbage in `session.json`, `report.json`, `tape.json` | pass (scan level) | n/a |
+| Interrupted verification | Job restarts or resumes | App killed while a verification job runs | pass | pending |
+| Conversion crash | Master remains untouched | Converter killed mid-file; session hashed before and after | pass | pending |
+| Power interruption | Recovery attempted without overwriting | Master and audit cut at arbitrary bytes; recovery run twice | pass (stand-in) | pending |
+
+"Stand-in" rows imitate the effect of a physical event. The library window's own handling of corrupted
+metadata belongs to the GUI tests.
+
+## Hardware verification still to do (2.12)
+
+All pending; none can be claimed from the tests above.
+
+- [ ] Stop button during recording
+- [ ] Window close during recording
+- [ ] Recording timer completion
+- [ ] USB disconnection (also: capture the exact FFmpeg log lines)
+- [ ] Composite lead removal and reconnection (also: tune blank and blue thresholds)
+- [ ] Audio interruption
+- [ ] Three-hour continuous PS2 capture
+- [ ] Four-hour sustained recording acceptance test
+- [ ] Concurrent recording and background verification
+- [ ] Concurrent recording and conversion under controlled load
+- [ ] Suspend inhibition on the Fedora desktop
+- [ ] Resource usage and memory growth assessment
+- [ ] Real disk-full run on the workstation (small test partition)
+
+## Running the tests
+
+```sh
+python -m pytest tests/reliability
+```

@@ -1,0 +1,117 @@
+"""The Record tab shows live capture health and offers to recover interrupted recordings."""
+
+import shutil
+import sys
+from pathlib import Path
+
+import pytest
+
+from capture.metadata.session import load_session
+from capture.metadata.states import RecordingState
+from capture.reliability.health import HealthTracker
+from capture.reliability.signal_events import SignalMonitor
+from capture.ui.main_window import RecordTab
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "reliability"))
+import faults  # noqa: E402
+
+
+@pytest.fixture
+def tab(qapp, settings, tmp_path):
+    (tmp_path / "captures").mkdir()
+    record = RecordTab(settings)
+    yield record
+    record.shutdown()
+    record.deleteLater()
+
+
+def test_health_numbers_and_warnings_are_shown_while_recording(qapp, tab):
+    tracker, monitor = HealthTracker(), SignalMonitor()
+    for frame in range(250):
+        if frame not in (100, 101):
+            tracker.packet(0, frame / 25, 1 / 25, 20000, observed_at=frame / 25)
+    for step in range(1, 12):
+        monitor.master_progress(step * 0.5 + 10, 9.96, 9.96)  # nothing new reaches the disk
+    tab.state = "recording"
+    tab.show_health(tracker.snapshot(15.5, signal=monitor, device_connected=False))
+    assert tab.stats["frames"].text() == "248"
+    assert ">2<" in tab.stats["missing"].text()
+    assert "25.00" in tab.stats["fps"].text()
+    assert "Disconnected" in tab.stats["device"].text()
+    assert not tab.alerts.isHidden()
+    assert "Nothing was being written" in tab.alerts.text()
+
+
+def test_health_is_ignored_when_not_recording(qapp, tab):
+    before = tab.stats["frames"].text()
+    tab.show_health(HealthTracker().snapshot(1.0))
+    assert tab.stats["frames"].text() == before
+    assert tab.alerts.isHidden()
+
+
+def test_no_button_when_nothing_was_interrupted(qapp, tab):
+    tab.find_interrupted()
+    assert tab.recover_button.isHidden()
+
+
+@pytest.mark.ffmpeg
+@pytest.mark.skipif(not shutil.which("ffmpeg"), reason="FFmpeg is required")
+def test_interrupted_recording_is_offered_and_recovered_without_touching_the_master(wait_until, tab):
+    session = faults.old(faults.ffmpeg_crash(tab.root / "wedding-1994"))
+    before = faults.sha256(session / "master.mkv")
+    tab.find_interrupted()
+    assert not tab.recover_button.isHidden()
+    assert "Recover 1 interrupted recording" in tab.recover_button.text()
+    tab.recover_button.click()
+    wait_until(lambda: "recovered into" in tab.result.text(), 60, "recovery to finish")
+    assert "matches what was captured" in tab.result.text()
+    assert "incomplete" in tab.result.text()
+    assert (session / "recovery" / "attempt-001" / "recovered.mkv").is_file()
+    assert faults.sha256(session / "master.mkv") == before
+    assert load_session(session).state.recording is RecordingState.RECOVERED
+    assert tab.recover_button.isHidden()  # nothing left to recover
+
+
+# ---- through the real recorder, on the built-in test signal (needs the engine's FFmpeg features)
+
+from collections import namedtuple  # noqa: E402
+
+from test_recording import needs_engine, start_recording, wait_for_result  # noqa: E402
+
+from capture.recording.guard import DISK_STOP_REASON  # noqa: E402
+from capture.recovery import marker_status  # noqa: E402
+
+
+@needs_engine
+@pytest.mark.ffmpeg
+def test_live_health_is_shown_and_the_session_is_marked_while_recording(make_window, wait_until):
+    record = start_recording(make_window("synthetic"), wait_until)
+    wait_until(lambda: record.stats["fps"].text().endswith("fps"), 30, "live health numbers")
+    assert marker_status(record.output)[0] == "live"
+    wait_until(lambda: int(record.stats["frames"].text().replace(",", "") or 0) > 50, 30, "frames to be counted")
+    assert ">0<" in record.stats["missing"].text()
+    record.button.click()
+    wait_for_result(record, wait_until)
+    assert marker_status(record.output)[0] == "absent"
+    reliability = record.last_report["reliability"]
+    assert reliability["internal_errors"] == 0
+    assert reliability["health"]["missing_frames"] == 0
+    assert load_session(record.output).state.recording is RecordingState.COMPLETE
+    assert record.recover_button.isHidden()
+
+
+@needs_engine
+@pytest.mark.ffmpeg
+def test_low_disk_space_stops_the_recording_safely_and_says_why(make_window, wait_until):
+    record = start_recording(make_window("synthetic"), wait_until)
+    wait_until(lambda: record.stats["fps"].text().endswith("fps"), 30, "live health numbers")
+    usage = namedtuple("usage", "total used free")
+    record.recorder.guard.disk._usage = lambda _path: usage(0, 0, 64 * 1024**2)  # the disk is suddenly almost full
+    wait_for_result(record, wait_until)
+    report = record.last_report
+    assert report["stop"]["reason"] == DISK_STOP_REASON
+    assert report["clean_exit"]
+    assert "disk was almost full" in record.result.text()
+    state = load_session(record.output).state
+    assert state.recording is RecordingState.INTERRUPTED  # not the operator's choice, and it stays on record
+    assert (record.output / "master.mkv").stat().st_size > 0

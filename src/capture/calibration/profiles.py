@@ -364,3 +364,57 @@ def latest_evidence(session: str | os.PathLike, kind: str) -> dict[str, Any] | N
         if isinstance(value, dict):
             return value
     return None
+
+
+def describe_capture(session: str | os.PathLike) -> dict[str, Any]:
+    """What a session's ``provenance.json`` says about the device and settings that recorded it.
+
+    Returns ``hardware`` (a ``HardwareIdentity``), ``video_standard``, ``video_input``,
+    ``audio_input`` and ``capture_settings``, each empty when the record is missing, damaged
+    or silent on the point. Nothing is guessed.
+    """
+    result: dict[str, Any] = {
+        "hardware": HardwareIdentity(),
+        "video_standard": "",
+        "video_input": "",
+        "audio_input": "",
+        "capture_settings": {},
+    }
+    try:
+        record = json.loads((Path(session) / "provenance.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return result
+    if not isinstance(record, dict):
+        return result
+
+    def mapping(value):
+        return value if isinstance(value, dict) else {}
+
+    def text(value):
+        return str(value) if isinstance(value, (str, int)) and not isinstance(value, bool) else ""
+
+    device = mapping(record.get("capture_device"))
+    video, audio = mapping(device.get("video")), mapping(device.get("audio"))
+    usb = mapping(video.get("usb"))
+    paths = video.get("stable_paths") if isinstance(video.get("stable_paths"), list) else []
+    result["hardware"] = HardwareIdentity(
+        usb_vendor=text(usb.get("vendor_id")),
+        usb_product=text(usb.get("product_id")),
+        serial=text(usb.get("serial")),
+        driver=text(video.get("driver")),
+        card=text(video.get("name")),
+        video_path=next((text(path) for path in paths if "by-id" in text(path)), ""),
+        audio_device=text(audio.get("device")),
+    )
+    settings = mapping(record.get("settings"))
+    result["video_standard"] = text(settings.get("video_standard") or settings.get("standard")).upper()
+    result["video_input"] = text(settings.get("video_input"))
+    result["audio_input"] = text(settings.get("audio_input"))
+    result["capture_settings"] = {
+        key: value
+        for key, value in settings.items()
+        if key not in ("video_standard", "standard", "video_input", "audio_input")
+        and isinstance(value, (str, int, float))
+        and not isinstance(value, bool)
+    }
+    return result

@@ -3,7 +3,11 @@
 All notable changes to Capture are recorded here. Versions follow the roadmap in the
 development plan (v0.2 engineering foundation, v0.3 reliable recording, and so on).
 
-## Unreleased (0.2.0)
+## Unreleased
+
+Work for v0.3 and later goes here.
+
+## 0.2.0 (22 December 2026): engineering foundation
 
 ### Added
 - Installable Python package `capture` (`pyproject.toml`, `src/` layout) with the version in
@@ -16,6 +20,12 @@ development plan (v0.2 engineering foundation, v0.3 reliable recording, and so o
 - `hardware` and `vhs` test markers. Those tests are reported as PENDING unless run with
   `--hardware` / `--vhs`.
 - `docs/architecture.md`.
+- Restoration and export engine (`capture.restoration`, `capture.conversion`): versioned
+  conversion recipes, eight export profiles, single/double-rate deinterlacing with optional
+  QTGMC, picture and sound restoration filters, colour and aspect handling, a persistent
+  conversion queue, output validation, conversion records and history, and
+  `python -m capture.conversion.cli`. See `docs/restoration-and-export.md`. Not yet wired
+  into the Convert tab.
 - Versioned metadata: `schema_version` in `session.json`, `tape.json`, `report.json` and
   conversion recipes, with in-memory migrations that never rewrite a file just to open it.
 - Atomic, fsynced metadata writes (`capture.metadata.atomic`).
@@ -23,6 +33,19 @@ development plan (v0.2 engineering foundation, v0.3 reliable recording, and so o
   states are stored separately in `session.json` with a history of changes.
 - The Library shows the recording state and the integrity result side by side, and lists
   sessions with damaged or missing metadata with a warning instead of failing.
+
+- Recording reliability (Milestone 2, `docs/reliability.md`):
+  - Interrupted recordings are found when the app starts and can be recovered into a separate
+    file with one button, or with `python -m capture.recovery`. The master is never modified
+    and a recovered recording is never labelled clean.
+  - Disk-space check before recording and a safe automatic stop, with a finalisation reserve,
+    before the disk fills; a missing or read-only drive is explained.
+  - Live capture health in the Record tab: frames, proven missing frames, frame rate, audio
+    clock, device connection and plain-language signal warnings. Signal events are saved to
+    `evidence/signal-events.json`.
+  - The computer is kept from suspending while recording, and released even after a crash.
+  - Persistent background job queue and workload governor (not yet used by the window).
+  - Failure-injection tests for all twelve scenarios in the plan. Hardware checks are pending.
 
 - Calibration tools (`capture.calibration`, Milestone 3), usable from
   `python -m capture.calibration` until the app screens arrive:
@@ -41,6 +64,11 @@ development plan (v0.2 engineering foundation, v0.3 reliable recording, and so o
 - Quality event timeline model (`capture.events`): merges live signal events, scan results
   and bookmarks; jump targets; reports as text, Markdown, CSV and JSON.
 - `docs/calibration.md`: the calibration and audio sync guide, including tolerances.
+- Calibrate tab in the app: side-by-side TFF/BFF field-order preview with slow motion and
+  field and frame stepping, field-order measurement and per-tape override; audio sync
+  measurement with a waveform and hand-picked cue pairs; the quality event timeline with
+  jump-to-event, bookmarks, master scan and report export; device profiles with import and
+  export.
 - NumPy is now a dependency (`python3-numpy` on Fedora), used for picture and sound analysis.
 - Persistent rotating application log, per-conversion logs, crash reports for unhandled
   exceptions on any thread, a "Copy technical details" button and an exportable diagnostic

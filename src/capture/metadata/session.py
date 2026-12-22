@@ -24,7 +24,16 @@ MASTER = "master.mkv"
 STATE_KEY = "state"
 
 # Stop reasons recorded by the engine that mean the capture itself went wrong.
-FAULT_REASONS = ("observer failure", "master stopped", "clock changed", "verification failure", "capture finished")
+FAULT_REASONS = (
+    "observer failure",
+    "master stopped",
+    "clock changed",
+    "verification failure",
+    "capture finished",
+    # Stops requested by the recording guard: not the operator's choice.
+    "disk space low",
+    "storage unavailable",
+)
 
 
 @dataclass
