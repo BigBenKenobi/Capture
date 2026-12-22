@@ -146,6 +146,7 @@ def test_background_limits_reach_the_check_queue(window):
     app_settings.apply_all(window)
     policy = window.record.checks.governor.policy
     assert (policy.max_jobs_idle, policy.max_jobs_recording, policy.load_per_cpu_limit) == (4, 0, 0.5)
+    assert window.conversion_governor.policy.load_per_cpu_limit == 0.5  # conversions pause by the same limit
 
 
 def test_default_device_is_used_until_one_is_picked_on_the_record_tab(window, monkeypatch):

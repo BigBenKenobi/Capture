@@ -122,7 +122,11 @@ def apply_background(window) -> None:
         return
     from ..reliability.workload import WorkloadPolicy
 
-    checks.governor.policy = WorkloadPolicy(**window.store.workload_policy())
+    policy = WorkloadPolicy(**window.store.workload_policy())
+    checks.governor.policy = policy
+    conversions = getattr(window, "conversion_governor", None)
+    if conversions is not None:  # the same load limit decides when conversions pause for a recording
+        conversions.policy = policy
 
 
 def apply_defaults(window) -> None:
