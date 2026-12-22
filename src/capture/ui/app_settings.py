@@ -62,6 +62,7 @@ def install(window, store: SettingsStore | None = None) -> SettingsStore:
         tabs.setCornerWidget(corner, Qt.Corner.TopRightCorner)
 
     polish.apply(window)
+    apply_notifications(window)
 
     if store.get("window.remember"):
         geometry = store.get("window.geometry")
@@ -91,6 +92,16 @@ def recording_settings(window) -> dict:
     except Exception as error:  # a settings problem must never stop a recording from starting
         log.warning("Recording settings could not be applied, using defaults: %s", error)
         return {}
+
+
+def apply_notifications(window) -> None:
+    """Hand the notification choices from Settings to the window's notifier."""
+    notifier = getattr(window, "notifier", None)
+    if notifier is None:
+        return
+    from ..notifications import NotificationSettings
+
+    notifier.settings = NotificationSettings.from_dict(window.store.notification_settings())
 
 
 def _adopt_existing_folder(window, store: SettingsStore) -> None:
@@ -142,6 +153,7 @@ def open_settings(window) -> bool:
     if not _use_folder(window, store.capture_folder()):
         log.info("The new capture folder takes effect when the current recording has finished.")
         QTimer.singleShot(5000, lambda: _retry_folder(window))
+    apply_notifications(window)
     log.info("Settings saved")
     return True
 

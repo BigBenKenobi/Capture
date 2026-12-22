@@ -179,8 +179,17 @@ def remove_from_library(
     if TRASH_NAME in root.parts:
         raise LibraryActionError("This recording is already in the trash.")
     record = build_record(root, probe=False)
-    if record.recording_state == "recording":
-        raise LibraryActionError("This recording is still in progress and cannot be removed.")
+    stored = read_json(SessionPaths(root).session, {})
+    stored_state = stored.get("state") if isinstance(stored, dict) else None
+    if record.recording_state == "recording" or (
+        isinstance(stored_state, dict) and stored_state.get("recording") == "recording"
+    ):
+        # The stored state still says "recording": either a recorder is running here, or it died
+        # and the recording has not been through recovery yet.  Neither should be moved.
+        raise LibraryActionError(
+            "This recording is still in progress, or was interrupted and has not been recovered yet. "
+            "It cannot be removed."
+        )
     if record.archive_state not in BACKED_UP_STATES and not allow_unbacked:
         raise LibraryActionError(
             f"'{root.name}' has no verified backup (archive state: {record.archive_state.replace('_', ' ')}). "

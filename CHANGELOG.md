@@ -130,7 +130,8 @@ Work for v0.3 and later goes here.
     start recording, F11 full-screen preview, Ctrl+1 to 9 for tabs, F1 for the guide), names
     and descriptions for screen readers, visible keyboard focus, a sharper preview on
     high-DPI screens, and button colours darkened to meet WCAG AA contrast (checked by tests).
-  - The disk-space thresholds and "keep the display awake" settings now apply to recordings.
+  - The notification, disk-space threshold and "keep the display awake" settings now take
+    effect in the app.
   - User guide in `docs/guide/`: fourteen guides from quick start to known limitations,
     installed with the RPM.
 

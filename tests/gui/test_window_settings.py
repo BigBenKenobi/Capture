@@ -44,6 +44,23 @@ def test_saving_settings_moves_the_capture_folder(window, tmp_path, monkeypatch)
     assert saved.get("notifications.sound") is True and saved.capture_folder() == target
 
 
+def test_notification_choices_reach_the_notifier(window, monkeypatch):
+    from capture.notifications import Event
+
+    assert window.notifier.settings.enabled(Event.SIGNAL_LOSS)
+
+    def accept(dialog):
+        dialog.controls["notifications.events.signal_loss"].setChecked(False)
+        dialog.controls["notifications.sound"].setChecked(True)
+        dialog.save()
+        return dialog.result()
+
+    monkeypatch.setattr(SettingsDialog, "exec", accept)
+    assert app_settings.open_settings(window) is True
+    assert not window.notifier.settings.enabled(Event.SIGNAL_LOSS)
+    assert window.notifier.settings.sound is True and window.notifier.settings.enabled(Event.BACKUP_COMPLETED)
+
+
 def test_cancelling_settings_changes_nothing(window, tmp_path, monkeypatch):
     def cancel(dialog):
         dialog.controls["folders.capture"].edit.setText("/somewhere/else")

@@ -262,6 +262,20 @@ def _conversion_count(paths: SessionPaths) -> int:
     return len(sidecars)
 
 
+def _states(root: Path, session: Any, tape: Any, report: Any) -> dict[str, str]:
+    """The five states exactly as the rest of the app reads them (``capture.metadata.session``),
+    so the library's filters never disagree with what a recording's row says."""
+    try:
+        from capture.metadata.session import load_session
+
+        state = load_session(root).state
+        return {
+            f"{name}_state": str(getattr(state, name).value) for name in (key[: -len("_state")] for key in STATE_KEYS)
+        }
+    except Exception:  # the library must list a recording whatever its metadata looks like
+        return derive_states(session, tape, report)
+
+
 def build_record(root: Path | str, probe: bool = True) -> SessionRecord:
     """Read one session folder into a record.  Never raises for bad metadata."""
     paths = SessionPaths(root)
@@ -291,7 +305,7 @@ def build_record(root: Path | str, probe: bool = True) -> SessionRecord:
     if report_problem not in (None, "missing"):
         record.problems.append(f"report.json is {report_problem}")
 
-    for key, value in derive_states(session, tape_document, report).items():
+    for key, value in _states(paths.root, session, tape_document, report).items():
         setattr(record, key, value)
 
     master = _stat(paths.master)

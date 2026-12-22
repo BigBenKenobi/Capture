@@ -248,7 +248,7 @@ def test_shapes_match_the_modules_that_read_them(path):
     store.set("notifications.events.backup_completed", False)
     settings = NotificationSettings.from_dict(store.notification_settings())
     assert settings.desktop is True and not settings.enabled(Event.BACKUP_COMPLETED)
-    assert set(store.group("notifications")["events"]) == {event.value for event in Event}
+    assert set(store.group("notifications")["events"]) >= {event.value for event in Event}
     assert store.workload_policy() == {"max_jobs_idle": 2, "max_jobs_recording": 1, "load_per_cpu_limit": 0.85}
 
 

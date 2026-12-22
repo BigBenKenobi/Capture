@@ -45,14 +45,13 @@ the tape, and back up.
 
 ## Features not finished
 
-- **Screens in progress.** Tape details, timeline editing and the tape queue have complete,
-  tested engines, but their screens are still being released. The Convert tab is being moved
-  onto the new export engine.
-- **Some settings are saved but not yet acted on.** Folders, the disk-space thresholds, keeping
-  the display awake, window size and position, and the theme are connected. The
-  notification, background-work, default-device, default-preset, calibration-profile and
+- **The Convert tab** still offers its original four presets. The new export engine
+  (profiles, restoration filters, a queue that survives restarts) is complete and tested but
+  is being connected to the tab; until then it is available from the command line.
+- **Some settings are saved but not yet acted on.** Folders, notifications, the disk-space
+  thresholds, keeping the display awake, window size and position, and the theme are
+  connected. The background-work, default-device, default-preset, calibration-profile and
   check-after-recording settings are stored but do not yet change what the app does.
-- **Desktop notifications** are built and tested but the app does not send them yet.
 - **Checking runs straight after recording.** Moving long checks into the background, so the
   next tape can start at once, is built but not connected.
 - **Continuing after a disconnection as a new part** of the same tape is not connected.

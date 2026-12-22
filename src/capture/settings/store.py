@@ -43,6 +43,7 @@ NOTIFICATION_EVENTS = {
     "verification_failed": "Tell me when a check fails",
     "conversion_completed": "Tell me when a conversion completes",
     "backup_completed": "Tell me when a backup completes",
+    "backup_failed": "Tell me when a backup fails",
     "low_disk_space": "Tell me when disk space is low",
     "signal_loss": "Tell me when the video signal is lost",
 }

@@ -49,8 +49,9 @@ In the app, the **Settings** button (or Ctrl+,) opens the Settings window. Nothi
 until **Save**; **Restore this page**, **Restore all defaults…**, **Import…** and **Export…**
 are along the bottom.
 
-Connected so far: folders, the disk-space thresholds and "keep the display awake" (applied to
-each new recording), window size, position and tab, and the theme (at the next start). The
+Connected so far: folders, notifications, the disk-space thresholds and "keep the display
+awake" (applied to each new recording), window size, position and tab, and the theme (at the
+next start). The
 other settings are stored and validated but do not yet change what the app does; they are
 listed in `docs/guide/known-limitations.md`.
 
