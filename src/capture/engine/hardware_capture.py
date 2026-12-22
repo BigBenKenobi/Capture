@@ -209,7 +209,9 @@ class MasterObserver:
 
     def read(self):
         try:
-            with (self.root / "packets.jsonl").open("w") as evidence:
+            # Line-buffered: each observation reaches the file at once, so live health monitoring
+            # and crash recovery see it. (Python 3.15's default buffer would hold back 128 KiB.)
+            with (self.root / "packets.jsonl").open("w", buffering=1) as evidence:
                 for line in self.process.stdout:
                     fields = dict(item.split("=", 1) for item in line.decode().strip().split("|") if "=" in item)
                     index = int(fields["stream_index"])

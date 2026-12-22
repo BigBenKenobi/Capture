@@ -150,6 +150,21 @@ How a finished capture is classified:
   reports and each session's metadata and logs. Video, audio and hash evidence are listed by
   size and never copied. An existing file is never overwritten.
 
+## GUI test coverage
+
+`tests/gui/` drives the real window offscreen (`QT_QPA_PLATFORM=offscreen`) with private
+settings and a private log folder. Recording tests use the Record tab's "Test signal"
+source, which runs the engine's generated PAL signal through the same recorder, observer,
+audit and checks as a tape. They prove the window's behaviour; they never count as hardware
+verification.
+
+| Workflow | Test file |
+| --- | --- |
+| Start-up, Diagnostics menu, crash dialog | `test_window_diagnostics.py` |
+| Source selection, start, stop, timer, early stop, close while recording, post-capture checks, failed checks, missing FFmpeg, missing device, bad folder | `test_recording.py` |
+| Library discovery, damaged metadata | `test_library.py` |
+| Conversion queue: create, complete, cancel, fail, invalid settings, damaged saved settings | `test_conversion.py` |
+
 ## Session files written today (layout 1)
 
 `master.mkv`, `session.json`, `report.json`, `tape.json` (app only), `source.framehash`,

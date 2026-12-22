@@ -1,0 +1,225 @@
+"""Record-tab workflows on the built-in test signal: the same recorder as a tape, no hardware.
+
+These run FFmpeg and need the engine's full feature set (``capture check-ffmpeg``), so they
+are skipped on machines whose FFmpeg is too old. They prove the window's behaviour, never
+the capture hardware.
+"""
+
+import json
+import shutil
+
+import pytest
+from PySide6.QtWidgets import QMessageBox
+
+from capture.engine import preview_check
+from capture.metadata.session import load_session
+from capture.metadata.states import IntegrityState, RecordingState
+from capture.ui import main_window
+
+
+def engine_ready():
+    if not all(shutil.which(tool) for tool in ("ffmpeg", "ffprobe", "stdbuf")):
+        return False
+    try:
+        import contextlib
+        import io
+
+        with contextlib.redirect_stdout(io.StringIO()):
+            preview_check.check_capabilities(analysis=True)
+    except (RuntimeError, OSError):
+        return False
+    return True
+
+
+needs_engine = pytest.mark.skipif(not engine_ready(), reason="FFmpeg with the required capture features is needed")
+pytestmark = [pytest.mark.ffmpeg]
+
+
+def start_recording(window, wait_until, name="Test tape", seconds=0):
+    record = window.record
+    record.tape.setText(name)
+    if seconds:
+        record.stop_seconds = lambda: seconds
+    record.button.click()
+    assert record.result.text() == ""
+    wait_until(lambda: record.state == "recording", 20, "recording to start")
+    wait_until(lambda: (record.output / "master.mkv").exists(), 20, "the master file to appear")
+    return record
+
+
+def wait_for_result(record, wait_until, timeout=90):
+    wait_until(lambda: record.state == "idle" and record.recorder is None, timeout, "recording and checks to finish")
+
+
+def test_test_signal_can_be_selected_and_shows_it_is_not_a_tape(make_window, wait_until, settings):
+    window = make_window()
+    record = window.record
+    assert record.source.currentData() == "usb-live2"
+    assert record.device_label.text() == "USB-Live2 not found"
+    record.source.setCurrentIndex(record.source.findData("synthetic"))
+    assert record.synthetic
+    assert record.device_label.text() == "Test signal · PAL 576i"
+    assert "not a tape" in record.signal_light.text()
+    assert not record.input.isEnabled()  # composite / S-Video does not apply
+    assert settings.value("source") == "synthetic"  # remembered for the next start
+    if shutil.which("ffmpeg"):
+        frames = []
+        record.bridge.frame.connect(frames.append)
+        wait_until(lambda: len(frames) >= 3, 20, "live preview frames from the test signal")
+        assert len(frames[0]) == preview_check.RGB_BYTES
+
+
+def test_recording_needs_a_tape_name(make_window):
+    record = make_window("synthetic").record
+    record.tape.setText("   ")
+    record.button.click()
+    assert "Give the tape a name" in record.result.text()
+    assert record.state == "idle" and record.recorder is None
+
+
+def test_recording_without_a_device_explains_what_to_do(make_window, tmp_path):
+    record = make_window().record
+    record.tape.setText("Holiday 1992")
+    record.button.click()
+    assert "No capture device" in record.result.text()
+    assert record.state == "idle" and record.recorder is None
+    assert not (tmp_path / "captures").exists()  # nothing was created
+
+
+def test_unusable_recordings_folder_is_explained(make_window, tmp_path):
+    record = make_window("synthetic").record
+    blocker = tmp_path / "a-file"
+    blocker.write_text("x")
+    record.root = blocker / "captures"
+    record.tape.setText("Holiday 1992")
+    record.button.click()
+    assert "Cannot" in record.result.text()
+    assert record.state == "idle" and record.recorder is None
+
+
+def test_missing_ffmpeg_is_reported_in_plain_language(make_window, wait_until, monkeypatch, tmp_path):
+    empty = tmp_path / "empty-path"
+    empty.mkdir()
+    monkeypatch.setenv("PATH", str(empty))
+    window = make_window("synthetic")
+    record = window.record
+    wait_until(lambda: "Preview stopped" in record.signal_light.text(), 10, "the preview failure to be shown")
+    record.tape.setText("No ffmpeg")
+    record.button.click()
+    wait_for_result(record, wait_until, 20)
+    assert "Checks failed" in record.result.text()
+    assert "Install FFmpeg" in record.result.text()
+    assert not record.copy_details.isHidden()
+    assert window.crash_dialog is None  # an expected problem, not a crash
+
+
+@needs_engine
+def test_start_then_stop_saves_a_verified_master(make_window, wait_until):
+    window = make_window("synthetic")
+    recorded = []
+    window.record.recorded.connect(lambda folder, passed: recorded.append((folder, passed)))
+    record = start_recording(window, wait_until, "Wedding 1994")
+    assert record.button.text() == "■  Stop"
+    assert not record.tape.isEnabled() and not record.source.isEnabled()
+    assert window.record.busy()
+    wait_until(lambda: record.stats["elapsed"].text() not in ("", "0:00:00", "0:00:01"), 20, "the elapsed timer")
+    wait_until(lambda: record.stats["size"].text() not in ("", "—"), 20, "the master size to be shown")
+    record.button.click()  # Stop
+    assert record.state == "stopping" and not record.button.isEnabled()
+    phases = []
+    record.bridge.phase.connect(phases.append)
+    wait_for_result(record, wait_until)
+
+    assert "checking" in phases  # post-capture verification ran after the stop
+    assert "Saved and checked" in record.result.text(), record.result.text()
+    assert "Test signal, not a tape" in record.result.text()
+    session = load_session(record.output)
+    assert (session.state.recording, session.state.integrity) == (RecordingState.COMPLETE, IntegrityState.PASSED)
+    assert session.report["stop"]["reason"] == "stop button"
+    assert session.report["clean_exit"] is True
+    assert session.session["synthetic"] is True and session.session["hardware_verified"] is False
+    tape = json.loads((record.output / "tape.json").read_text())
+    assert tape["tape"] == "Wedding 1994" and tape["checks"] == "pass" and tape["synthetic"] is True
+    assert recorded == [(str(record.output), True)]
+    assert record.output.name.startswith("wedding-1994-")
+    # The Library discovers the new session with both answers.
+    assert window.library.list.count() == 1
+    assert "Wedding 1994" in window.library.list.item(0).text()
+    assert "Complete  ·  Checks passed" in window.library.list.item(0).text()
+    assert record.button.isEnabled() and record.button.text().endswith("Record")
+
+
+@needs_engine
+def test_recording_timer_stops_the_recording_by_itself(make_window, wait_until):
+    window = make_window("synthetic")
+    record = start_recording(window, wait_until, "Timed", seconds=4)
+    wait_until(lambda: record.stats["remaining"].text() not in ("", "—"), 20, "the time-remaining display")
+    wait_for_result(record, wait_until)
+    session = load_session(record.output)
+    assert session.report["stop"]["reason"] == "duration reached"
+    assert session.report["duration_completed"] is True
+    assert session.report["capture_seconds"] >= 4
+    assert (session.state.recording, session.state.integrity) == (RecordingState.COMPLETE, IntegrityState.PASSED)
+    assert "Saved and checked" in record.result.text()
+    assert "Stopped before the timer" not in record.result.text()
+
+
+@needs_engine
+def test_stopping_before_the_timer_is_stopped_early_with_its_own_integrity_result(make_window, wait_until):
+    window = make_window("synthetic")
+    record = start_recording(window, wait_until, "Early", seconds=120)
+    wait_until(lambda: record.stats["elapsed"].text() >= "0:00:03", 20, "three seconds of recording")
+    record.button.click()
+    wait_for_result(record, wait_until)
+    session = load_session(record.output)
+    assert (session.state.recording, session.state.integrity) == (RecordingState.STOPPED_EARLY, IntegrityState.PASSED)
+    assert "Stopped before the timer" in record.result.text()
+    assert "Stopped early  ·  Checks passed" in window.library.list.item(0).text()
+
+
+@needs_engine
+def test_closing_the_window_while_recording_is_refused_and_the_recording_continues(
+    make_window, wait_until, monkeypatch
+):
+    shown = []
+    monkeypatch.setattr(QMessageBox, "information", lambda *arguments: shown.append(arguments[1:3]))
+    window = make_window("synthetic")
+    record = start_recording(window, wait_until, "Close test")
+    size_before = (record.output / "master.mkv").stat().st_size
+
+    assert window.close() is False
+    assert window.isVisible()
+    assert shown and shown[0][0] == "Recording in progress"
+    assert record.state == "recording"
+    wait_until(lambda: (record.output / "master.mkv").stat().st_size > size_before, 20, "the master to keep growing")
+
+    record.button.click()
+    wait_for_result(record, wait_until)
+    session = load_session(record.output)
+    assert session.report["clean_exit"] is True
+    assert session.state.integrity is IntegrityState.PASSED
+    assert window.close() is True  # once idle, the window closes normally
+
+
+@needs_engine
+def test_failed_checks_are_reported_with_reasons_and_technical_details(make_window, wait_until, monkeypatch):
+    def broken_validation(root):
+        raise RuntimeError("Decoded master differs from the input audit (simulated).")
+
+    monkeypatch.setattr(main_window.hardware, "validate_master", broken_validation)
+    window = make_window("synthetic")
+    recorded = []
+    window.record.recorded.connect(lambda folder, passed: recorded.append(passed))
+    record = start_recording(window, wait_until, "Broken")
+    record.button.click()
+    wait_for_result(record, wait_until)
+    assert "Checks failed" in record.result.text()
+    assert "Decoded master differs" in record.result.text()
+    assert not record.copy_details.isHidden()
+    assert recorded == [False]
+    session = load_session(record.output)
+    assert session.state.integrity is IntegrityState.FAILED
+    assert session.state.recording is RecordingState.COMPLETE  # the recording itself ended normally
+    assert session.has_master  # a failed check never removes the master
+    assert "Checks failed" in window.library.list.item(0).text()
+    assert "Decoded master differs" in record.technical_details()
