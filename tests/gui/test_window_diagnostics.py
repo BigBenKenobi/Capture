@@ -25,7 +25,7 @@ def test_application_starts_with_its_tabs_and_no_device(window, qapp, tmp_path):
 
 def test_diagnostics_menu_offers_copy_export_and_log_folder(window):
     actions = [action.text() for action in window.diagnostics.menu().actions()]
-    assert actions == ["Copy technical details", "Export diagnostic report…", "Open log folder"]
+    assert actions[:3] == ["Copy technical details", "Export diagnostic report…", "Open log folder"]
 
 
 def test_copy_technical_details_puts_versions_on_the_clipboard(window):

@@ -46,6 +46,8 @@ from ..reliability import device as device_guard
 from ..reliability import disk as disk_guard
 from ..settings.paths import default_capture_root
 from ..notifications import Event, NotificationSettings, Notifier, RecordingWatch, default_backends
+from ..settings.store import SettingsStore
+from . import app_settings
 from .background_checks import BackgroundChecks
 from .calibrate_tab import CalibrateTab
 from .conversion_tab import ConvertTab
@@ -63,6 +65,10 @@ INPUTS = [("Composite", 0), ("S-Video", 1)]
 # path without hardware. Its recordings are marked synthetic and are never tape evidence.
 SOURCES = [("USB-Live2", "usb-live2"), ("Test signal (no hardware)", "synthetic")]
 FIELD_ORDERS = [("Bottom field first (BFF)", "bff"), ("Top field first (TFF)", "tff")]
+# Background for buttons with white text. White on this red is 4.98:1 (WCAG AA); the brighter
+# #e53935 used for thin accents such as focus rings and progress bars is only 4.0:1 under text.
+ACCENT = "#d32f2f"
+ACCENT_HOVER = "#c62828"
 
 
 # ---------------------------------------------------------------- devices
@@ -262,7 +268,9 @@ class Recorder:
             self.guard = RecordingGuard(
                 args.output, self.stop, video=None if args.synthetic else args.video,
                 audio=None if args.synthetic else args.audio, on_health=self.bridge.health.emit,
-                display_awake=getattr(args, "display_awake", False)).start()
+                display_awake=getattr(args, "display_awake", False),
+                disk_policy=(disk_guard.DiskPolicy(**args.disk_policy)
+                             if getattr(args, "disk_policy", None) else None)).start()
             self.bridge.phase.emit("recording")
             report = lifecycle.stamp_report(hardware.record(args, origin, command, ui=self, stop=self.stop))
             self.finish_guard(report)
@@ -369,9 +377,12 @@ class PreviewView(QLabel):
         image = self.image.copy(0, 0, preview.WIDTH, preview.HEIGHT - 8)
         size = self.size()
         width = min(size.width(), int(size.height() * 4 / 3))
-        self.setPixmap(QPixmap.fromImage(image).scaled(width, int(width * 3 / 4),
-                                                       Qt.AspectRatioMode.IgnoreAspectRatio,
-                                                       Qt.TransformationMode.SmoothTransformation))
+        ratio = self.devicePixelRatioF()  # sharp on high-DPI screens
+        pixmap = QPixmap.fromImage(image).scaled(int(width * ratio), int(width * 3 / 4 * ratio),
+                                                 Qt.AspectRatioMode.IgnoreAspectRatio,
+                                                 Qt.TransformationMode.SmoothTransformation)
+        pixmap.setDevicePixelRatio(ratio)
+        self.setPixmap(pixmap)
 
     def resizeEvent(self, event):
         self.redraw()
@@ -600,10 +611,10 @@ class RecordTab(QWidget):
         self.folder.setToolTip(str(self.root))
 
     def style_button(self, mode):
-        colour = {"record": "#e53935", "stop": "#3a3d44", "busy": "#2f3238"}[mode]
+        colour = {"record": ACCENT, "stop": "#3a3d44", "busy": "#2f3238"}[mode]
         self.button.setStyleSheet(f"QPushButton {{ background: {colour}; color: white; font-size: 18px;"
                                   "font-weight: 600; border-radius: 8px; }"
-                                  "QPushButton:hover { background: " + ("#ef5350" if mode == "record" else "#44474f") + "; }"
+                                  "QPushButton:hover { background: " + (ACCENT_HOVER if mode == "record" else "#44474f") + "; }"
                                   "QPushButton:disabled { color: #9a9ca3; }")
 
     def set_light(self, colour, text):
@@ -816,6 +827,11 @@ class RecordTab(QWidget):
                          field_order=self.field.currentData(), output=output, duration=self.duration,
                          stall_after=0, stall_every=60, headless=True, synthetic=self.synthetic, review_clips=False,
                          meter=True, display_awake=self.display_awake.isChecked(), continues=continues)
+        chosen = app_settings.recording_settings(self.window())
+        if chosen:
+            # The screen stays on if either this tab's box or the Settings window asks for it.
+            args.display_awake = args.display_awake or chosen["display_awake"]
+            args.disk_policy = chosen["disk_policy"]
         try:
             (output.parent).mkdir(parents=True, exist_ok=True)
         except OSError as error:
@@ -1119,7 +1135,7 @@ class CrashNotifier(QObject):
 
 
 class MainWindow(QMainWindow):
-    def __init__(self, settings=None):
+    def __init__(self, settings=None, store=None):
         super().__init__()
         self.setWindowTitle("Capture")
         self.setWindowIcon(QIcon(str(RESOURCES / "capture.svg")))
@@ -1178,6 +1194,7 @@ class MainWindow(QMainWindow):
         tabs.setCornerWidget(self.diagnostics, Qt.Corner.TopRightCorner)
         self.setCentralWidget(tabs)
         self.resize(1100, 640)
+        app_settings.install(self, store)
 
     def selected_sessions(self):
         """Session folders worth including in a report: the last recording and the Library selection."""
@@ -1308,6 +1325,7 @@ class MainWindow(QMainWindow):
         self.queue.shutdown()
         self.library.shutdown()
         self.calibrate.shutdown()
+        app_settings.save_window(self)
         event.accept()
 
 
@@ -1335,8 +1353,8 @@ QPushButton { background: #2f3238; border: 1px solid #3a3d44; border-radius: 6px
 QPushButton:hover { background: #383b42; }
 QPushButton:pressed { background: #26282d; }
 QPushButton:disabled { color: #6b6d73; }
-QPushButton#primary { background: #e53935; border: none; color: white; font-weight: 600; }
-QPushButton#primary:hover { background: #ef5350; }
+QPushButton#primary { background: #d32f2f; border: none; color: white; font-weight: 600; }
+QPushButton#primary:hover { background: #c62828; }
 QListWidget { background: #202226; border: 1px solid #2a2c31; border-radius: 8px; padding: 4px; }
 QListWidget::item { padding: 8px; border-radius: 6px; }
 QListWidget::item:selected { background: #3a3d44; color: white; }
@@ -1355,6 +1373,18 @@ QScrollBar::add-line, QScrollBar::sub-line { height: 0; width: 0; }
 QScrollBar::add-page, QScrollBar::sub-page { background: transparent; }
 QToolTip { background: #2a2c31; color: #e6e6e6; border: 1px solid #3a3d44; }
 QLabel#stat { font-family: monospace; color: #ffffff; }
+QDoubleSpinBox { background: #2a2c31; border: 1px solid #34363c; border-radius: 6px; padding: 5px 8px;
+                 min-height: 20px; selection-background-color: #e53935; }
+QDoubleSpinBox:focus { border: 1px solid #e53935; }
+QDoubleSpinBox::up-button, QDoubleSpinBox::down-button { width: 0; border: none; }
+QPushButton:focus, QCheckBox:focus, QListWidget:focus, QToolButton:focus { outline: none; border: 1px solid #e53935; }
+QScrollArea, QScrollArea > QWidget > QWidget { background: transparent; }
+QLabel#settingsHeading, QLabel#setupHeadline { font-size: 16px; font-weight: 600; color: #ffffff; padding: 4px 0; }
+QLabel#hint { color: #a9abb2; font-size: 12px; }
+QLabel#settingsMessage { background: #202226; border: 1px solid #3a3d44; border-radius: 6px; padding: 8px; }
+QLabel#settingsMessage[error="true"] { border: 1px solid #ef5350; color: #ffb4b0; }
+QFrame#setupRow { background: #202226; border: 1px solid #2a2c31; border-radius: 8px; }
+QFrame#setupRow QLabel { background: transparent; }
 """
 
 
@@ -1365,13 +1395,17 @@ def theme():
 def main():
     app = QApplication.instance() or QApplication(sys.argv)
     app.setApplicationName("Capture")
-    app.setStyle("Fusion")
-    app.setStyleSheet(theme())
+    app.setDesktopFileName("io.github.bigbenkenobi.Capture")  # matches the installed launcher and icon
     diagnostics_logs.configure_logging()
     diagnostics_logs.log_startup()
-    window = MainWindow()
+    store = SettingsStore.load()
+    if store.get("appearance.theme") == "dark":
+        app.setStyle("Fusion")
+        app.setStyleSheet(theme())
+    window = MainWindow(store=store)
     diagnostics_logs.install_exception_hooks(window.crash_notifier.crashed.emit)
     window.show()
+    app_settings.first_run(window)
     try:
         return app.exec()
     finally:

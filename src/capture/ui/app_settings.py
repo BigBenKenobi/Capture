@@ -1,0 +1,201 @@
+"""Connects the settings store, the Settings window and first-run setup to the main window.
+
+Kept apart from ``main_window`` so that the window itself needs only three short calls:
+``install`` when it is built, ``save_window`` when it closes and ``first_run`` at start-up.
+"""
+
+from __future__ import annotations
+
+import base64
+import logging
+from pathlib import Path
+
+from PySide6.QtCore import QByteArray, Qt, QTimer
+from PySide6.QtGui import QKeySequence, QShortcut
+from PySide6.QtWidgets import QHBoxLayout, QPushButton, QTabWidget, QWidget
+
+from ..settings.store import SettingsError, SettingsStore
+from . import polish
+from .settings_dialog import SettingsDialog
+from .setup_dialog import SetupDialog, setup_needed
+
+log = logging.getLogger("capture.ui.settings")
+
+
+def _encode(data: QByteArray) -> str:
+    return base64.b64encode(bytes(data.data())).decode("ascii")
+
+
+def _decode(text: str) -> QByteArray:
+    return QByteArray(base64.b64decode(text))
+
+
+def install(window, store: SettingsStore | None = None) -> SettingsStore:
+    """Give ``window`` its settings: a Settings button, a setup check and its saved size."""
+    store = store if store is not None else SettingsStore.load()
+    window.store = store
+    for problem in store.problems:
+        log.warning("Settings: %s", problem)
+    _adopt_existing_folder(window, store)
+
+    tabs = window.centralWidget()
+    button = QPushButton("Settings")
+    button.setToolTip("Folders, devices, notifications, disk-space warnings and more (Ctrl+,)")
+    button.setAccessibleName("Settings")
+    button.clicked.connect(lambda: open_settings(window))
+    window.settings_button = button
+    shortcut = QShortcut(QKeySequence("Ctrl+,"), window)
+    shortcut.activated.connect(lambda: open_settings(window))
+    window.settings_shortcut = shortcut
+    if isinstance(tabs, QTabWidget):
+        corner = QWidget()
+        row = QHBoxLayout(corner)
+        row.setContentsMargins(0, 0, 8, 0)
+        row.addWidget(button)
+        existing = getattr(window, "diagnostics", None)
+        if existing is not None:
+            tabs.setCornerWidget(None, Qt.Corner.TopRightCorner)  # release it before moving it
+            row.addWidget(existing)
+            existing.show()
+            existing.menu().addSeparator()
+            existing.menu().addAction("Check this computer…", lambda: open_setup(window))
+        tabs.setCornerWidget(corner, Qt.Corner.TopRightCorner)
+
+    polish.apply(window)
+    apply_notifications(window)
+
+    if store.get("window.remember"):
+        geometry = store.get("window.geometry")
+        if geometry:
+            window.restoreGeometry(_decode(geometry))
+        if isinstance(tabs, QTabWidget) and 0 <= store.get("window.last_tab") < tabs.count():
+            tabs.setCurrentIndex(store.get("window.last_tab"))
+    return store
+
+
+def recording_settings(window) -> dict:
+    """The settings a new recording uses: display wake and the disk-space thresholds.
+
+    Returns keyword values for the recorder; empty when the window has no settings store, so
+    recording never depends on settings being readable.
+    """
+    store: SettingsStore | None = getattr(window, "store", None)
+    if store is None:
+        return {}
+    try:
+        from ..reliability.disk import DiskPolicy
+
+        policy = store.disk_policy()
+        DiskPolicy(**policy)  # refuse here, not in the recorder, if the values do not fit
+        # Plain values only: the recorder saves its arguments in session.json.
+        return {"display_awake": bool(store.get("appearance.keep_display_awake")), "disk_policy": policy}
+    except Exception as error:  # a settings problem must never stop a recording from starting
+        log.warning("Recording settings could not be applied, using defaults: %s", error)
+        return {}
+
+
+def apply_notifications(window) -> None:
+    """Hand the notification choices from Settings to the window's notifier."""
+    notifier = getattr(window, "notifier", None)
+    if notifier is None:
+        return
+    from ..notifications import NotificationSettings
+
+    notifier.settings = NotificationSettings.from_dict(window.store.notification_settings())
+
+
+def _adopt_existing_folder(window, store: SettingsStore) -> None:
+    """The capture folder chosen before the settings file existed stays the capture folder."""
+    chosen = window.settings.value("output_root") if hasattr(window, "settings") else None
+    if store.is_default("folders.capture") and chosen:
+        try:
+            store.set("folders.capture", str(chosen))
+        except SettingsError:
+            return
+    elif not store.is_default("folders.capture"):
+        _use_folder(window, store.capture_folder())
+
+
+def _use_folder(window, folder: Path) -> bool:
+    """Point the Record tab and Library at ``folder``. Never while a recording is running."""
+    record = window.record
+    if Path(record.root) == folder:
+        return True
+    if record.busy():
+        return False
+    record.root = folder
+    window.settings.setValue("output_root", str(folder))
+    record.show_folder()
+    record.refresh_disk()
+    window.library.refresh()
+    return True
+
+
+def open_settings(window) -> bool:
+    """Show the Settings window. Returns True when the person saved changes."""
+    store: SettingsStore = window.store
+    # The Record tab's own folder button may have changed the folder since the store was read.
+    current = str(window.record.root)
+    if store.get("folders.capture") != current and Path(current) != store.capture_folder():
+        try:
+            store.set("folders.capture", current)
+        except SettingsError:
+            pass
+    dialog = SettingsDialog(store, window)
+    window.settings_dialog = dialog
+    try:
+        if dialog.exec() != SettingsDialog.DialogCode.Accepted:
+            store.reload()
+            return False
+    finally:
+        window.settings_dialog = None
+        dialog.deleteLater()
+    if not _use_folder(window, store.capture_folder()):
+        log.info("The new capture folder takes effect when the current recording has finished.")
+        QTimer.singleShot(5000, lambda: _retry_folder(window))
+    apply_notifications(window)
+    log.info("Settings saved")
+    return True
+
+
+def _retry_folder(window) -> None:
+    if not _use_folder(window, window.store.capture_folder()):
+        QTimer.singleShot(5000, lambda: _retry_folder(window))
+
+
+def open_setup(window, *, modal: bool = True) -> SetupDialog:
+    dialog = SetupDialog(window.store, window, folder=window.record.root)
+    window.setup_dialog = dialog
+    if modal:
+        dialog.exec()
+        window.setup_dialog = None
+        dialog.deleteLater()
+    else:
+        dialog.show()
+    return dialog
+
+
+def first_run(window) -> SetupDialog | None:
+    """Show setup the first time Capture is started; afterwards it is in the Diagnostics menu."""
+    if not setup_needed(window.store):
+        return None
+    return open_setup(window, modal=False)
+
+
+def save_window(window) -> None:
+    """Remember the window's size, position and tab. A failure here never blocks closing."""
+    store: SettingsStore | None = getattr(window, "store", None)
+    if store is None:
+        return
+    try:
+        if store.get("window.remember"):
+            tabs = window.centralWidget()
+            values = {"window.geometry": _encode(window.saveGeometry())}
+            if isinstance(tabs, QTabWidget):
+                values["window.last_tab"] = tabs.currentIndex()
+            store.update(values)
+        else:
+            store.reset("window.geometry")
+        store.save()
+    except (SettingsError, OSError) as error:
+        log.warning("The window layout could not be saved: %s", error)

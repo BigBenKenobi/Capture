@@ -1,5 +1,5 @@
 [build-system]
-requires = ["setuptools>=68"]
+requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [project]
@@ -8,6 +8,8 @@ dynamic = ["version"]
 description = "Analogue video digitisation, preservation and tape management for Fedora Linux"
 readme = "README.md"
 requires-python = ">=3.11"
+license = "GPL-3.0-or-later"
+license-files = ["LICENSE"]
 # FFmpeg, ffprobe, coreutils (stdbuf), v4l-utils and alsa-utils are system packages; see README.
 # NumPy does the picture and sound measurements in capture.calibration (python3-numpy on Fedora).
 dependencies = ["numpy>=1.24"]
@@ -79,6 +81,7 @@ mypy_path = "src"
 files = [
     "src/capture/app.py",
     "src/capture/settings",
+    "src/capture/firstrun",
     "src/capture/metadata",
     "src/capture/recording",
     "src/capture/diagnostics",
