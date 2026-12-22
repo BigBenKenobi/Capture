@@ -113,5 +113,5 @@ sessions did not save stay `null`.
 | Provenance collection with simulated sysfs/procfs, reconstruction | CLOUD | Passed (`tests/unit/test_provenance.py`) |
 | Backup to a real external drive, including unplugging mid-copy | LOCAL HARDWARE | Pending |
 | Provenance from the real USB-Live2 (USB identity, driver, ALSA card) | LOCAL HARDWARE | Pending |
-| Command-line recorder saves provenance and checksums on a generated-signal capture | CLOUD | `tests/integration/test_preservation.py` (runs in CI) |
+| Command-line recorder saves provenance and checksums on a generated-signal capture | CLOUD | `tests/integration/test_capture_preservation.py` (runs in CI) |
 | App window calls these modules; backup and verify buttons | CLOUD | Pending |
