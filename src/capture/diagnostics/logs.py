@@ -37,6 +37,7 @@ FORMAT = "%(asctime)s %(levelname)-7s %(name)s [%(threadName)s] %(message)s"
 _fault_file: IO[str] | None = None
 _handlers: list[Callable[[str, Path | None], None]] = []
 _reporting = threading.local()
+_original_thread_hook: Callable[[Any], Any] | None = None
 
 
 def diagnostics_dir() -> Path:
@@ -161,7 +162,7 @@ def install_exception_hooks(on_error: Callable[[str, Path | None], None] | None 
     ``on_error(report_text, report_path)`` is called after each report; the window uses it
     to show a dialog. It may be called from a worker thread.
     """
-    global _fault_file
+    global _fault_file, _original_thread_hook
     if on_error is not None and on_error not in _handlers:
         _handlers.append(on_error)
 
@@ -170,6 +171,8 @@ def install_exception_hooks(on_error: Callable[[str, Path | None], None] | None 
         report_exception(arguments.exc_type, arguments.exc_value, arguments.exc_traceback, where=f"thread {name}")
 
     sys.excepthook = report_exception
+    if _original_thread_hook is None:
+        _original_thread_hook = threading.excepthook
     threading.excepthook = thread_hook
     if _fault_file is None:
         try:
@@ -182,9 +185,11 @@ def install_exception_hooks(on_error: Callable[[str, Path | None], None] | None 
 
 def remove_exception_hooks() -> None:
     """Undo :func:`install_exception_hooks` (used by tests)."""
-    global _fault_file
+    global _fault_file, _original_thread_hook
     sys.excepthook = sys.__excepthook__
-    threading.excepthook = threading.__excepthook__
+    if _original_thread_hook is not None:
+        threading.excepthook = _original_thread_hook
+        _original_thread_hook = None
     _handlers.clear()
     if _fault_file is not None:
         faulthandler.disable()
