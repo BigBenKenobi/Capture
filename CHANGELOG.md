@@ -24,8 +24,13 @@ Work for v0.3 and later goes here.
   conversion recipes, eight export profiles, single/double-rate deinterlacing with optional
   QTGMC, picture and sound restoration filters, colour and aspect handling, a persistent
   conversion queue, output validation, conversion records and history, and
-  `python -m capture.conversion.cli`. See `docs/restoration-and-export.md`. Not yet wired
-  into the Convert tab.
+  `python -m capture.conversion.cli`. See `docs/restoration-and-export.md`.
+- The Convert tab now runs on that engine (`capture.ui.conversion_tab`): export profiles,
+  restoration presets with per-filter reset, before/after and split-screen preview, sound
+  preview and clipping check, and a queue that survives closing the app, pauses while
+  recording and can be paused, cancelled, retried and reordered. Field order and audio sync
+  come from the recording's calibration when it has one. Conversion records are now
+  `<name>.convert.json` and `<name>.convert.log`. The old `capture.ui.convert_tab` is removed.
 - Versioned metadata: `schema_version` in `session.json`, `tape.json`, `report.json` and
   conversion recipes, with in-memory migrations that never rewrite a file just to open it.
 - Atomic, fsynced metadata writes (`capture.metadata.atomic`).
@@ -84,7 +89,8 @@ Work for v0.3 and later goes here.
 ### Changed
 - The scripts in `examples/` moved into the package unchanged in behaviour:
   `capture.engine.preview_check`, `capture.engine.hardware_capture`,
-  `capture.ui.main_window` and `capture.ui.convert_tab`. The files in `examples/` are now
+  `capture.ui.main_window` and `capture.ui.convert_tab` (since replaced by
+  `capture.ui.conversion_tab`). The files in `examples/` are now
   thin launchers, so every existing command keeps working.
 - Tests moved to `tests/unit/` and `tests/integration/` and run under pytest.
 - An installed copy records to `~/Videos/Capture` by default. A source checkout keeps using

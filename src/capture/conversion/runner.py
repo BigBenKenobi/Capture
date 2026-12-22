@@ -40,11 +40,11 @@ from capture.conversion.command import ConversionError, JobSpec, Plan, build_pla
 from capture.conversion.jobqueue import CANCELLED, DONE, FAILED, RUNNING, ConversionQueue, Job
 from capture.conversion.recipe import Recipe
 from capture.conversion.validate import validate_output
+from capture.metadata import schema
 from capture.restoration.audio import parse_loudness
 from capture.restoration.deinterlace import qtgmc_status
 
 RECORD_KIND = "conversion-record"
-RECORD_VERSION = 1
 MINIMUM_FREE_BYTES = 200 * 1024 * 1024
 
 
@@ -80,12 +80,20 @@ class RunnerSettings:
     threads: int | None = None
     niceness: int = 10
     decode_check: bool = True
+    qtgmc_checked: bool = False
 
     @classmethod
-    def detect(cls, tools: Tools | None = None, **options) -> RunnerSettings:
+    def detect(cls, tools: Tools | None = None, *, check_qtgmc: bool = True, **options) -> RunnerSettings:
         tools = tools or Tools.from_environment()
-        status = qtgmc_status(tools.vspipe)
-        return cls(tools, detect(tools), status.available, status.detail, **options)
+        settings = cls(tools, detect(tools), **options)
+        if check_qtgmc:
+            settings.check_qtgmc()
+        return settings
+
+    def check_qtgmc(self) -> None:
+        """Look for VapourSynth and QTGMC (can take a second or two when VapourSynth is installed)."""
+        status = qtgmc_status(self.tools.vspipe)
+        self.qtgmc_available, self.qtgmc_detail, self.qtgmc_checked = status.available, status.detail, True
 
 
 def parse_progress(block: dict, duration: float, estimated_bytes: int = 0) -> Progress:
@@ -197,6 +205,14 @@ class _Processes:
         return [process.wait() for process in self.members]
 
 
+def _append(path: Path, text: str) -> None:
+    try:
+        with open(path, "a", encoding="utf-8") as handle:
+            handle.write(text)
+    except OSError:
+        pass
+
+
 def _tail(path: Path, lines: int = 6) -> str:
     try:
         text = path.read_text(encoding="utf-8", errors="replace").strip().splitlines()
@@ -235,11 +251,29 @@ def _measure_loudness(plan: Plan, recipe: Recipe, log, control: Control) -> Reci
 
 
 def record_path(output: Path) -> Path:
-    return output.with_name(output.name + ".recipe.json")
+    """The conversion record beside an output: ``<name>.convert.json``."""
+    return output.with_name(output.stem + ".convert.json")
 
 
 def log_path(output: Path) -> Path:
-    return output.with_name(output.name + ".log")
+    return output.with_name(output.stem + ".convert.log")
+
+
+@schema.migration(schema.RECIPE, 1)
+def _record_from_version_1(document: dict) -> dict:
+    """Version 1 records (the first Convert tab) held one command and its settings.
+
+    Nothing is dropped: the old keys stay, and the command is also presented where
+    version 2 keeps commands.  The old settings are not a recipe and are not converted.
+    """
+    document.setdefault("kind", RECORD_KIND)
+    command = document.get("command")
+    if isinstance(command, list):
+        document.setdefault("plan", {"commands": [command], "video_filters": [], "audio_filters": [], "notes": []})
+    source = document.get("source")
+    if isinstance(source, str):
+        document["source"] = {"path": source}
+    return document
 
 
 def run_spec(
@@ -371,18 +405,20 @@ def run_spec(
                     "check the master's integrity."
                 )
             publish(partial, final)
-    except BaseException:
+    except BaseException as error:
         partial.unlink(missing_ok=True)
+        outcome = "cancelled" if isinstance(error, (Cancelled, KeyboardInterrupt)) else f"failed: {error}"
+        _append(log_file, f"# Outcome: {outcome}\n")
         raise
     finally:
         for path in support_files:
             path.unlink(missing_ok=True)
 
+    _append(log_file, "# Outcome: completed\n")
     report_data = report.to_dict()
     report_data["path"] = str(final)
     record = {
         "kind": RECORD_KIND,
-        "schema_version": RECORD_VERSION,
         "application": __version__,
         "ffmpeg": settings.capabilities.version_text,
         "ffmpeg_configuration": settings.capabilities.configuration,
@@ -406,6 +442,7 @@ def run_spec(
         "validation": report_data,
         "log": str(log_file),
     }
+    record = schema.stamp(schema.RECIPE, record)
     jobqueue.write_json_atomic(record_path(final), record)
     if history is not None:
         try:
@@ -473,6 +510,10 @@ class QueueWorker:
         self._stop.clear()
         self._thread = threading.Thread(target=self._work, name="capture-conversions", daemon=True)
         self._thread.start()
+
+    @property
+    def started(self) -> bool:
+        return bool(self._thread and self._thread.is_alive())
 
     def wake(self) -> None:
         self._wake.set()

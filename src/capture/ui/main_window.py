@@ -41,7 +41,7 @@ from ..recording import lifecycle, preservation
 from ..settings.paths import default_capture_root
 from .archive_actions import ArchiveActions
 from .calibrate_tab import CalibrateTab
-from .convert_tab import ConvertTab
+from .conversion_tab import ConvertTab
 
 RESOURCES = Path(__file__).resolve().parents[1] / "resources"
 log = logging.getLogger("capture.ui")
