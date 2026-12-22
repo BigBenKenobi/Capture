@@ -15,12 +15,12 @@ A synthetic pass is not hardware verification.
 | --- | --- | --- | --- | --- |
 | 2.1 Health numbers | `capture.reliability.health` | pass | yes: Status panel while recording | pending |
 | 2.2 Signal-loss events | `capture.reliability.signal_events` | pass | yes: live warnings, saved with the session | pending |
-| 2.3 Device presence, identity, continuation parts | `capture.reliability.device` | pass | presence and identity yes; continuation parts not yet | pending |
+| 2.3 Device handling | `capture.reliability.device` | pass (made-up /dev and /sys, stand-in FFmpeg) | yes: device picker, Test button, presence and identity, continuation as a linked part | pending |
 | 2.4 Disk-space protection | `capture.reliability.disk` | pass | yes: check before recording, safe stop during | pending |
 | 2.5 Crash recovery | `capture.recovery` | pass | yes: found at startup, Recover button, and the command line | pending |
 | 2.6 Suspend inhibition | `capture.reliability.inhibit` | pass (stand-in for `systemd-inhibit`) | yes: held for each recording | pending |
-| 2.7 Background verification queue | `capture.reliability.jobs` | pass | not yet | pending |
-| 2.8 Workload management | `capture.reliability.workload` | pass | not yet | pending |
+| 2.7 Background verification queue | `capture.reliability.jobs`, `capture.verification`, `capture.ui.background_checks` | pass | yes: every recording's check is a queued background job | pending |
+| 2.8 Workload management | `capture.reliability.workload` | pass | yes for checks; conversions use their own queue and are not governed yet | pending |
 | 2.11 Failure-injection matrix | `tests/reliability/` | pass, 12 of 12 rows | n/a | pending |
 | 2.12 Hardware verification | n/a | n/a | n/a | pending |
 
@@ -36,10 +36,10 @@ With Python 3.15's larger default buffer the file was only written every 128 KiB
 which made the live numbers lag and would have lost the last seconds of packet evidence in a crash. What
 is written is unchanged.
 
-Still to connect or build: the background verification queue and workload governor (verification still
-runs straight after each recording), continuation as a new part after a disconnection, the device picker
-and device test function (2.3), a display-awake setting, and the recording-plus-verification and
-recording-plus-conversion load tests (2.8).
+Still to connect or build: putting the Convert tab's queue under the workload governor and the
+recording-plus-conversion load test (2.8). Replacing a device mid-recording is not attempted: a
+disconnection ends that recording (finalised if possible, otherwise recoverable) and the rest of the tape
+continues as a new part.
 
 A stop forced by low disk space or a vanished drive is stored as an **interrupted** recording, not a
 normal end, even though the master is finalised cleanly and can pass its check.
@@ -163,7 +163,29 @@ signal events and device connection.
 - `continuation_folder()`: after an interruption, creates `<Tape> part N` and links the parts with a
   small `part.json` in each. The earlier part's recordings are not touched.
 
+### In the window
+
+- **Device row** (Record tab): every V4L2 capture device is listed with the sound card on the same USB
+  device (`list_capture_devices`). The picker only appears when more than one device is connected. The
+  choice is remembered by hardware identity (USB ids and serial number or port), not by `/dev/videoN`,
+  which changes between boots. A USB-Live2 is preferred; a device with no sound card is never picked by
+  itself and is labelled "no sound found". The USB-Live2 lookup that was proven on the hardware is still
+  used first for that device.
+- **Test button**: stops the preview, reads from the device for three seconds with the recorder's own
+  settings into FFmpeg's null output (no file is written), and reports how many pictures arrived or what
+  went wrong (not connected, in use, no permission, too few pictures, no sound card). It proves the device
+  opens and delivers frames now; it says nothing about picture quality or a tape.
+- **Continue this tape as a new part**: offered after an interrupted recording. The new session is named
+  `<first session> part N` and both get a small `part.json` linking them. The interrupted recording, its
+  master and its evidence are not changed.
+
+How the sound card is paired, and the exact FFmpeg messages for a busy or unplugged USB-Live2, have only
+been exercised against made-up system files. They are on the hardware list below.
+
 ## Suspend
+
+The Record tab has a "Keep the screen on while recording" option (off by default, remembered). Sleep is
+always blocked during a recording; the option also blocks screen blanking and locking.
 
 `SuspendInhibitor` takes a logind lock through `systemd-inhibit --what=sleep --mode=block` for the length
 of a recording. Screen locking is unaffected. `display_awake=True` adds `idle`.
@@ -187,6 +209,36 @@ checks this. To verify on Fedora: that GNOME's automatic suspend honours the loc
   conversion, restoration, thumbnails, indexing). All background work pauses when the master has not grown
   for 1.5 s, disk space is critical, a proven capture fault is active, frames go missing, or the load
   average is above 85% of the CPUs. It resumes after 30 calm seconds.
+
+### How the window uses them
+
+When a recording stops, the recorder finishes the file, saves its report and returns the window to
+"Ready" at once: the next tape can start while the last one is checked. The check itself is unchanged
+(full decode with CRC checking, comparison with the input audit, timing checks, then provenance and
+checksums); it now runs as its own process, `python -m capture.verification <session folder>`, queued in
+`<state folder>/background-checks.json` and logged under `<state folder>/logs/checks/`.
+
+- Until the check reaches a verdict the session's integrity is `pending` or `checking`, `tape.json` says
+  `"checks": "pending"`, the Record tab says "Saved. The master is being checked in the background", and
+  nothing announces the recording as checked. The Library lists it straight away.
+- While another recording runs, at most one check runs beside it and it is paused the moment the
+  recording shows strain (see the governor's rules above).
+- A check cut off by closing the app, a crash or a power cut starts again from the beginning at the next
+  start. Its half-written derived files (`decoded.framehash`, `decode.log`, `master-metadata.json`) are
+  removed first; the master and the capture evidence are never touched. A finished recording found at
+  startup without a verdict is queued the same way.
+- A check that cannot run to the end (it crashed, or its files are unreadable) leaves the session
+  `inconclusive`, never passed, with the reason shown and kept in the log. It is tried again at the next
+  start.
+- Closing the window is refused only while a recording is in progress. With only a check running the
+  window closes and the check is queued again.
+
+Tests: `tests/gui/test_background_checks.py` (queue, pause under strain, one job beside a recording,
+restart after an interruption, postponing, a failed check never reading as passed) with stand-in check
+commands, `tests/reliability/test_verification.py` (refusals), and in `tests/gui/test_recording.py` the
+real recorder and real check on the test signal, including recording a second tape while the first is
+being checked with no missing frames (CI only: needs FFmpeg 7.1 or newer). None of this is a hardware
+result.
 
 ## Failure-injection matrix (2.11)
 
@@ -229,6 +281,10 @@ All pending; none can be claimed from the tests above.
 - [ ] Suspend inhibition on the Fedora desktop
 - [ ] Resource usage and memory growth assessment
 - [ ] Real disk-full run on the workstation (small test partition)
+- [ ] Device row: the USB-Live2 is listed with its own sound card (and a webcam, if present, is not picked)
+- [ ] Test button on the USB-Live2: working, unplugged, and while another program holds the device
+- [ ] Continue as a new part after a real USB disconnection
+- [ ] "Keep the screen on" option really stops blanking and locking on the Fedora desktop
 
 ## Running the tests
 

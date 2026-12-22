@@ -208,8 +208,9 @@ class BackgroundRunner:
     verification cannot disturb a recording.
     """
 
-    def __init__(self, queue, log_folder=None):
+    def __init__(self, queue, log_folder=None, env=None):
         self.queue = queue
+        self.env = dict(env) if env is not None else None  # None: the app's own environment
         self.log_folder = Path(log_folder) if log_folder else None
         self._running = {}  # job id -> (process, log handle)
         self.paused = False
@@ -241,6 +242,7 @@ class BackgroundRunner:
                 stdout=subprocess.PIPE,
                 stderr=handle or subprocess.DEVNULL,
                 start_new_session=True,
+                env=self.env,
             )
         except OSError as error:
             if handle:

@@ -11,6 +11,8 @@ error strings and stay marked as pending hardware verification in the docs.
 
 import re
 import stat
+import subprocess
+from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
 from ._io import read_json, utc_now, write_json_atomic
@@ -122,6 +124,169 @@ def hardware_identity(video_device, sys_root="/sys"):
         )
     )
     return identity
+
+
+def _usb_device_folder(start):
+    """The USB device folder (the one with ``idVendor``) at or above ``start``, or ``None``."""
+    folder = start
+    while folder != folder.parent:
+        if (folder / "idVendor").exists():
+            return folder
+        folder = folder.parent
+    return None
+
+
+@dataclass
+class CaptureDevice:
+    """One capture device the operator can pick: a V4L2 video node and, when found, its ALSA card."""
+
+    label: str
+    video: str  # stable path when there is one (/dev/v4l/by-id/...), else /dev/videoN
+    audio: str | None  # hw:CARD=<id>,DEV=0, or None when no matching sound card was found
+    identity: dict = field(default_factory=dict)
+    audio_matched_by: str | None = None  # "usb" (same USB device) | "name" | None
+
+    @property
+    def stable_id(self):
+        return self.identity.get("stable_id")
+
+    def as_dict(self):
+        return asdict(self)
+
+
+def _sound_cards(sys_root, cards_file):
+    """``[(card id, description, usb device folder or None)]`` for every ALSA card."""
+    try:
+        text = Path(cards_file).read_text()
+    except OSError:
+        return []
+    cards = []
+    for number, card_id, description in re.findall(r"^\s*(\d+)\s+\[(\S+)\s*\]:\s*(.*)$", text, re.M):
+        usb = None
+        try:
+            usb = _usb_device_folder(
+                (Path(sys_root) / "class" / "sound" / f"card{number}" / "device").resolve(strict=True)
+            )
+        except OSError:
+            pass
+        cards.append((card_id, description, usb))
+    return cards
+
+
+def list_capture_devices(dev_root="/dev", sys_root="/sys", cards_file="/proc/asound/cards"):
+    """Every V4L2 capture device with its matching sound card, most stable name first.
+
+    A video node is paired with the sound card on the same USB device. When that
+    cannot be read, a card whose description shares the product name is used and
+    the match is marked as by name. Metadata-only nodes (``index1`` and up) are
+    left out. Nothing is opened, so listing never disturbs a running capture.
+    """
+    dev_root = Path(dev_root)
+    nodes = {}
+    for link in sorted((dev_root / "v4l" / "by-id").glob("*-video-index0")):
+        try:
+            nodes.setdefault(link.resolve(strict=True).name, str(link))
+        except OSError:
+            continue
+    for node in sorted(dev_root.glob("video[0-9]*"), key=lambda path: int(path.name[5:])):
+        index = Path(sys_root) / "class" / "video4linux" / node.name / "index"
+        try:
+            first = index.read_text().strip() == "0"
+        except OSError:
+            first = True
+        if first:
+            nodes.setdefault(node.name, str(node))
+    cards = _sound_cards(sys_root, cards_file)
+    devices = []
+    for name, path in nodes.items():
+        identity = hardware_identity(dev_root / name, sys_root) or {}
+        label = identity.get("product") or identity.get("v4l2_name") or name
+        audio = matched = None
+        try:
+            usb = _usb_device_folder((Path(sys_root) / "class" / "video4linux" / name / "device").resolve(strict=True))
+        except OSError:
+            usb = None
+        for card_id, _description, card_usb in cards:
+            if usb is not None and card_usb == usb:
+                audio, matched = f"hw:CARD={card_id},DEV=0", "usb"
+                break
+        if audio is None:
+            words = [word for word in re.findall(r"[A-Za-z0-9]{4,}", label) if word.lower() not in ("video", "capture")]
+            for card_id, description, _ in cards:
+                if any(word.lower() in description.lower() or word.lower() in card_id.lower() for word in words):
+                    audio, matched = f"hw:CARD={card_id},DEV=0", "name"
+                    break
+        devices.append(CaptureDevice(label, path, audio, identity, matched))
+    return devices
+
+
+def find_device(devices, stable_id=None, video=None):
+    """The remembered device among ``devices``: by hardware identity first, then by path."""
+    for device in devices:
+        if stable_id and device.stable_id == stable_id:
+            return device
+    for device in devices:
+        if video and device.video == video:
+            return device
+    return None
+
+
+def device_test_command(device, seconds=3, channel=0, ffmpeg="ffmpeg"):
+    """A short read from the device that writes no file (output goes to FFmpeg's null muxer)."""
+    command = [ffmpeg, "-hide_banner", "-nostdin", "-loglevel", "info", "-nostats",
+               "-f", "v4l2", "-standard", "PAL", "-channel", str(channel), "-input_format", "yuyv422",
+               "-video_size", "720x576", "-i", device.video]  # fmt: skip
+    if device.audio:
+        command += ["-f", "alsa", "-sample_rate", "48000", "-ch_layout", "stereo", "-i", device.audio]
+    return [*command, "-t", str(seconds), "-progress", "pipe:1", "-f", "null", "-"]
+
+
+def check_device(device, seconds=3, channel=0, ffmpeg="ffmpeg", run=subprocess.run):
+    """Check that the device delivers picture (and sound) right now, without recording anything.
+
+    Returns ``{"ok", "frames", "audio_seconds", "problems": [...], "log_tail"}``. It
+    proves the device can be opened with the recorder's settings and that frames
+    arrive; it says nothing about picture quality or about a tape.
+    """
+    result = {"ok": False, "frames": 0, "audio_seconds": None, "problems": [], "log_tail": ""}
+    if not video_device_present(device.video):
+        result["problems"].append("The video device is not connected.")
+        return result
+    if not device.audio:
+        result["problems"].append("No sound card was found for this device, so recordings would have no sound.")
+    try:
+        finished = run(
+            device_test_command(device, seconds, channel, ffmpeg), capture_output=True, text=True, errors="replace",
+            timeout=seconds + 20, stdin=subprocess.DEVNULL,
+        )  # fmt: skip
+    except FileNotFoundError:
+        result["problems"].append("FFmpeg is not installed.")
+        return result
+    except subprocess.TimeoutExpired:
+        result["problems"].append("The device did not answer in time. Unplug it, plug it back in and try again.")
+        return result
+    frames = [int(value) for value in re.findall(r"^frame=\s*(\d+)", finished.stdout, re.M)]
+    result["frames"] = frames[-1] if frames else 0
+    result["log_tail"] = "\n".join(finished.stderr.splitlines()[-12:])
+    log_text = finished.stderr
+    if re.search(r"Device or resource busy", log_text, re.I):
+        result["problems"].append("The device is in use by another program (or by a recording).")
+    elif re.search(r"Permission denied", log_text, re.I):
+        result["problems"].append(
+            "This user is not allowed to use the device. Add the user to the 'video' and 'audio' groups."
+        )
+    for cause in classify_capture_failure(log_text):
+        if cause["kind"] == "device_disconnected":
+            result["problems"].append(cause["message"])
+    if finished.returncode != 0 and not result["problems"]:
+        result["problems"].append(f"FFmpeg could not read from the device (exit status {finished.returncode}).")
+    expected = seconds * 25
+    if finished.returncode == 0 and result["frames"] < expected * 0.8:
+        result["problems"].append(
+            f"Only {result['frames']} of about {expected} expected pictures arrived in {seconds} s."
+        )
+    result["ok"] = finished.returncode == 0 and result["frames"] >= expected * 0.8 and bool(device.audio)
+    return result
 
 
 PART_FILE = "part.json"

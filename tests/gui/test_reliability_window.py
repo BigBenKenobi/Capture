@@ -115,3 +115,148 @@ def test_low_disk_space_stops_the_recording_safely_and_says_why(make_window, wai
     state = load_session(record.output).state
     assert state.recording is RecordingState.INTERRUPTED  # not the operator's choice, and it stays on record
     assert (record.output / "master.mkv").stat().st_size > 0
+
+    # The rest of the tape goes into a new, linked part; the interrupted one is left as it is.
+    first = record.output
+    master_before = faults.sha256(first / "master.mkv")
+    assert not record.continue_button.isHidden()
+    record.continue_button.click()
+    wait_until(lambda: record.state == "recording", 20, "the next part to start")
+    assert record.output.name == f"{first.name} part 2"
+    wait_until(lambda: (record.output / "master.mkv").exists(), 20, "the next part's master")
+    wait_until(lambda: record.stats["elapsed"].text() >= "0:00:03", 20, "three seconds of the next part")
+    record.button.click()
+    wait_for_result(record, wait_until)
+    assert "Saved and checked" in record.result.text(), record.result.text()
+    assert load_session(record.output).state.recording is not RecordingState.INTERRUPTED
+    assert (record.output / "part.json").is_file() and (first / "part.json").is_file()
+    assert faults.sha256(first / "master.mkv") == master_before
+    assert load_session(first).state.recording is RecordingState.INTERRUPTED
+
+
+# ---- device picker, device test, screen-on option and continuing an interrupted tape
+
+from capture.reliability import device as device_guard  # noqa: E402
+from capture.ui import main_window  # noqa: E402
+
+LIVE2 = device_guard.CaptureDevice(
+    "USB Live 2", "/dev/video3", "hw:CARD=Audio,DEV=0", {"stable_id": "usb:2040:c220:0013567890"}, "usb"
+)
+OTHER = device_guard.CaptureDevice(
+    "Other Grabber", "/dev/video0", "hw:CARD=Grabber,DEV=0", {"stable_id": "usb:1b71:3002:port-1-6"}, "usb"
+)
+WEBCAM = device_guard.CaptureDevice("Laptop Camera", "/dev/video1", None, {"stable_id": "usb:04f2:b6d9:port-1-8"})
+
+
+@pytest.fixture
+def make_tab(qapp, settings, tmp_path, monkeypatch):
+    monkeypatch.setenv("CAPTURE_STATE_DIR", str(tmp_path / "state"))
+    monkeypatch.setattr(main_window, "find_devices", lambda: (None, None))
+    monkeypatch.setattr(main_window, "IdlePreview", lambda *arguments, **options: None)  # no real device to open
+    (tmp_path / "captures").mkdir()
+    tabs = []
+
+    def build(devices=()):
+        monkeypatch.setattr(main_window, "capture_devices", lambda: list(devices))
+        record = RecordTab(settings)
+        tabs.append(record)
+        qapp.processEvents()
+        return record
+
+    yield build
+    for record in tabs:
+        record.shutdown()
+        record.deleteLater()
+
+
+def test_the_usb_live2_is_preferred_and_a_camera_without_sound_is_not_picked(make_tab):
+    record = make_tab([WEBCAM, OTHER, LIVE2])
+    assert (record.video, record.audio) == ("/dev/video3", "hw:CARD=Audio,DEV=0")
+    assert not record.device.isHidden()  # more than one device: the choice is shown
+    assert record.device.currentText() == "USB Live 2"
+    assert "no sound found" in record.device.itemText(0)
+
+
+def test_choosing_another_device_is_remembered_by_hardware_identity(make_tab, settings):
+    record = make_tab([LIVE2, OTHER])
+    record.device.setCurrentIndex(1)
+    record.device_chosen(1)
+    assert (record.video, record.audio) == ("/dev/video0", "hw:CARD=Grabber,DEV=0")
+    assert settings.value("device_id") == "usb:1b71:3002:port-1-6"
+    again = make_tab([OTHER, LIVE2])  # next start, listed in another order
+    assert again.video == "/dev/video0" and again.device.currentText() == "Other Grabber"
+
+
+def test_single_device_needs_no_picker_and_no_device_explains_itself(make_tab):
+    record = make_tab([OTHER])
+    assert record.video == "/dev/video0" and record.device.isHidden() and not record.test_device.isHidden()
+    nothing = make_tab([])
+    assert (nothing.video, nothing.audio) == (None, None)
+    nothing.tape.setText("Holiday")
+    nothing.button.click()
+    assert "No capture device" in nothing.result.text()
+
+
+def test_device_test_reports_what_arrived_and_gives_the_window_back(make_tab, wait_until, monkeypatch):
+    record = make_tab([LIVE2])
+    asked = []
+
+    def working(target, channel=0, **options):
+        asked.append((target.video, target.audio, channel))
+        return {"ok": True, "frames": 75, "problems": [], "log_tail": ""}
+
+    monkeypatch.setattr(device_guard, "check_device", working)
+    record.test_device.click()
+    assert not record.button.isEnabled()  # no recording can start in the middle of the test
+    wait_until(lambda: "device is working" in record.result.text(), 10, "the test result")
+    assert asked == [("/dev/video3", "hw:CARD=Audio,DEV=0", record.input.currentData())]
+    assert "Nothing was recorded" in record.result.text()
+    assert record.button.isEnabled() and record.test_device.isEnabled()
+
+    monkeypatch.setattr(
+        device_guard,
+        "check_device",
+        lambda *a, **k: {"ok": False, "frames": 0, "problems": ["The device is in use by another program."]},
+    )
+    record.test_device.click()
+    wait_until(lambda: "found a problem" in record.result.text(), 10, "the failed test result")
+    assert "in use by another program" in record.result.text()
+    assert record.button.isEnabled()
+
+
+def test_screen_on_option_is_remembered(make_tab, settings):
+    record = make_tab([LIVE2])
+    assert not record.display_awake.isChecked()  # the default leaves screen blanking alone
+    record.display_awake.setChecked(True)
+    assert settings.value("display_awake") == "true"
+    assert make_tab([LIVE2]).display_awake.isChecked()
+
+
+@pytest.mark.ffmpeg
+@pytest.mark.skipif(not shutil.which("ffmpeg"), reason="FFmpeg is required")
+def test_interrupted_tape_can_be_continued_as_a_linked_part_without_touching_the_first(make_tab, monkeypatch):
+    import json
+
+    started = []
+    monkeypatch.setattr(main_window, "Recorder", lambda args, bridge: started.append(args) or object())
+    record = make_tab([LIVE2])
+    first = faults.old(faults.ffmpeg_crash(record.root / "wedding-1994"))
+    before = faults.sha256(first / "master.mkv")
+    record.tape.setText("Wedding 1994")
+    record.output = first
+    record.tape_info = {"tape": "Wedding 1994"}
+    record.show_outcome(first, {"errors": []})
+    assert not record.continue_button.isHidden()
+
+    record.continue_button.click()
+    assert len(started) == 1
+    args = started[0]
+    assert args.output.name == "wedding-1994 part 2" and args.continues == "wedding-1994"
+    assert args.display_awake is False
+    part = json.loads((args.output / "part.json").read_text())
+    assert (part["part"], part["continues"], part["tape_session"]) == (2, "wedding-1994", "wedding-1994")
+    assert json.loads((first / "part.json").read_text())["parts"] == ["wedding-1994", "wedding-1994 part 2"]
+    assert record.tape_info["continues"] == "wedding-1994"
+    assert record.continue_button.isHidden()
+    assert faults.sha256(first / "master.mkv") == before
+    assert sorted(path.name for path in args.output.iterdir()) == ["part.json"]  # nothing else was made up
