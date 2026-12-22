@@ -45,6 +45,7 @@ from ..library.thumbnails import make_thumbnail
 from ..metadata.session import load_session
 from ..metadata.states import IntegrityState
 from ..metadata.tape import TapeMetadata, load_tape, save_tape, validate
+from .archive_actions import ArchiveActions
 
 log = logging.getLogger("capture.library")
 
@@ -256,6 +257,9 @@ class LibraryTab(QWidget):
         layout = QVBoxLayout(self)
         layout.addWidget(split, 1)
         layout.addLayout(self.buttons)
+        # Check and back-up controls for the selected recording (capture.ui.archive_actions).
+        self.archive = ArchiveActions(self, getattr(record, "settings", None))
+        layout.addWidget(self.archive)
         layout.addWidget(self.status)
         record.recorded.connect(lambda *_: self.refresh())
         self.details.setEnabled(False)
@@ -322,7 +326,7 @@ class LibraryTab(QWidget):
         colour = {IntegrityState.PASSED: "#66bb6a", IntegrityState.FAILED: "#ef5350"}.get(integrity, "#9a9ca3")
         if session.state.was_interrupted and integrity is not IntegrityState.FAILED:
             colour = "#ffa726"
-        verdict = session.state.summary()
+        verdict = f"{session.state.summary()}  ·  {session.state.archive.label}"
         if session.problems:
             verdict += "  ·  ⚠ " + "; ".join(session.problems)
         master = SessionPaths(path).master
@@ -491,3 +495,4 @@ class LibraryTab(QWidget):
 
     def shutdown(self) -> None:
         self.thumbnailer.close()
+        self.archive.shutdown()  # a partly written backup file is removed; finished ones stay

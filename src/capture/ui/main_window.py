@@ -10,6 +10,7 @@ tests turned off, and adds a live preview while idle, level meters and disk spac
 from argparse import Namespace
 from array import array
 from datetime import datetime
+import html
 import json
 import logging
 import math
@@ -37,7 +38,7 @@ from ..engine import hardware_capture as hardware
 from ..engine import preview_check as preview
 from ..metadata.session import load_session
 from ..metadata.states import IntegrityState, RecordingState
-from ..recording import lifecycle
+from ..recording import lifecycle, preservation
 from ..settings.paths import default_capture_root
 from ..notifications import Event, NotificationSettings, Notifier, default_backends
 from .convert_tab import ConvertTab
@@ -190,6 +191,8 @@ class Recorder:
             hardware.write_json(args.output / "session.json", lifecycle.new_session_document({
                 "arguments": vars(args), "wallclock_origin": origin, "command": command, "devices": devices,
                 "synthetic": args.synthetic, "hardware_verified": False, "app": "capture_app"}))
+            # Versions, device identity and settings, saved first so an interrupted capture keeps them.
+            notes = [preservation.capture_started(args.output, command, args, origin)]
             self.bridge.phase.emit("recording")
             report = lifecycle.stamp_report(hardware.record(args, origin, command, ui=self, stop=self.stop))
             hardware.write_json(args.output / "report.json", report)
@@ -198,6 +201,9 @@ class Recorder:
             self.bridge.phase.emit("checking")
             hardware.validate_session(args, origin, report)
             lifecycle.checking_finished(args.output, report)
+            # Archival checksums are separate from the capture audit and never change its verdict.
+            notes += preservation.capture_checked(args.output, report, origin)
+            report["preservation_warnings"] = [note for note in notes if note]
         except (RuntimeError, OSError, ValueError, subprocess.SubprocessError) as error:
             log.error("Recording failed: %s", error)
             report.setdefault("errors", []).append(str(error))
@@ -618,6 +624,8 @@ class RecordTab(QWidget):
         else:
             text = (f"<b style='color:#ffa726'>⚠ {integrity.label}.</b> "
                     "The recording is saved but has not been verified.")
+        for note in report.get("preservation_warnings", []):
+            text += f"<br><span style='color:#ffa726'>⚠ {html.escape(note)}</span>"
         self.result.setText(text)
         self.last_report = report
         self.open_folder.setVisible(exists)
