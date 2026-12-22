@@ -278,7 +278,9 @@ class GuardWithTheRealRecorder(unittest.TestCase):
             self.assertEqual((reliability["internal_errors"], reliability["proven_events"]), (0, 0))
             health = reliability["health"]
             self.assertGreater(ui.frames, 50)
-            self.assertGreater(health["video_frames"], 200)
+            packets = (Path(folder) / "tape" / "packets.jsonl").read_text()
+            detail = (reliability["packet_lines"], reliability["unreadable_packet_lines"], len(packets), packets[:300])
+            self.assertGreater(health["video_frames"], 200, detail)
             self.assertEqual((health["missing_frames"], health["timestamp_discontinuities"]), (0, 0))
             self.assertAlmostEqual(health["frames_per_second"], 25.0, delta=0.2)
             self.assertIsNotNone(health["left_peak_dbfs"])

@@ -81,8 +81,9 @@ class RecordingGuard:
         self.disk_stop = None
         self._elapsed = 0.0
         self._elapsed_at = time.monotonic()
-        self._packets = None  # open packets.jsonl, once the observer has created it
-        self._partial = ""
+        self._packets_offset = 0  # how much of packets.jsonl has been read
+        self._partial = b""
+        self.packet_lines = self.unreadable_packet_lines = 0
         self._next_device_check = 0.0
         self._device_connected = None
         self._device_event = None
@@ -136,9 +137,8 @@ class RecordingGuard:
             summary["health"] = self.last_snapshot.as_dict()
         if self.identity:
             summary["device"] = self.identity
-        if self._packets is not None:
-            self._packets.close()
-            self._packets = None
+        summary["packet_lines"] = self.packet_lines
+        summary["unreadable_packet_lines"] = self.unreadable_packet_lines
         if self.inhibitor is not None:
             try:
                 self.inhibitor.release()
@@ -198,14 +198,16 @@ class RecordingGuard:
             log.exception("Reliability monitoring failed while %s: %s", doing, error)
 
     def _read_packets(self):
-        if self._packets is None:
-            try:
-                self._packets = (self.session / "packets.jsonl").open()
-            except OSError:
-                return
-        chunk = self._partial + self._packets.read()
-        *lines, self._partial = chunk.split("\n")
+        try:
+            with (self.session / "packets.jsonl").open("rb") as source:
+                source.seek(self._packets_offset)
+                data = source.read()
+        except OSError:
+            return
+        self._packets_offset += len(data)
+        *lines, self._partial = (self._partial + data).split(b"\n")
         for line in lines:
+            self.packet_lines += 1
             try:
                 packet = json.loads(line)
                 self.health.packet(
@@ -216,7 +218,7 @@ class RecordingGuard:
                     packet.get("observed_at"),
                 )
             except (ValueError, KeyError, TypeError):
-                continue
+                self.unreadable_packet_lines += 1
         for stream, pts, gap in self.health.new_discontinuities:
             self.signal.point_event(
                 pts,
