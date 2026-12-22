@@ -7,6 +7,10 @@ import re
 import subprocess
 import time
 
+from .. import __version__
+from ..metadata import schema
+from ..metadata.atomic import read_json, write_json_atomic
+
 # Each encoder: FFmpeg name, quality option, quality range, default, speed option and values.
 ENCODERS = {
     "H.265 (x265)": dict(codec="libx265", quality="-crf", range=(14, 32), default=20,
@@ -133,6 +137,13 @@ def detected_field_order(session):
     if top + bottom < 25:
         return None
     return "bff" if bottom >= 4 * top else "tff" if top >= 4 * bottom else None
+
+
+def tape_name(tape):
+    """The tape's name from tape.json, or None when the file is missing or damaged."""
+    document = read_json(tape)
+    name = document.get("tape") if isinstance(document, dict) else None
+    return name if isinstance(name, str) and name.strip() else None
 
 
 def probe_duration(source):
@@ -421,7 +432,7 @@ class ConvertTab(QWidget):
         self.source = Path(path)
         tape = self.source.parent / "tape.json"
         if name is None and tape.exists():
-            name = json.loads(tape.read_text()).get("tape")
+            name = tape_name(tape)
         self.source_name = name or self.source.parent.name
         self.duration = probe_duration(self.source)
         minutes = self.duration / 60
@@ -483,7 +494,7 @@ class ConvertTab(QWidget):
         if passed and self.auto.isChecked():
             master = Path(path) / "master.mkv"
             tape = Path(path) / "tape.json"
-            name = json.loads(tape.read_text()).get("tape") if tape.exists() else Path(path).name
+            name = tape_name(tape) or Path(path).name
             settings = self.current_settings()
             settings = replace(settings, field_order=detected_field_order(path) or settings.field_order)
             self.add(master, name, settings, start=True)
@@ -523,8 +534,9 @@ class ConvertTab(QWidget):
         job = self.current
         job.state, job.started = "Converting", None
         command = build_command(job.settings, job.source, job.output)
-        (job.output.parent / f"{job.output.stem}.convert.json").write_text(
-            json.dumps({"command": command, "settings": asdict(job.settings)}, indent=2) + "\n")
+        write_json_atomic(job.output.parent / f"{job.output.stem}.convert.json", schema.stamp(schema.RECIPE, {
+            "command": command, "settings": asdict(job.settings), "source": str(job.source),
+            "application_version": __version__}))
         self.process = QProcess(self)
         self.process.setProgram(command[0])
         self.process.setArguments(command[1:])
