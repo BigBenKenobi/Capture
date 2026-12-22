@@ -31,11 +31,20 @@ class Event(enum.Enum):
     VERIFICATION_FAILED = "verification_failed"
     CONVERSION_COMPLETED = "conversion_completed"
     BACKUP_COMPLETED = "backup_completed"
+    BACKUP_FAILED = "backup_failed"
     LOW_DISK_SPACE = "low_disk_space"
     SIGNAL_LOSS = "signal_loss"
 
 
-CRITICAL = frozenset({Event.RECORDING_INTERRUPTED, Event.VERIFICATION_FAILED, Event.LOW_DISK_SPACE, Event.SIGNAL_LOSS})
+CRITICAL = frozenset(
+    {
+        Event.RECORDING_INTERRUPTED,
+        Event.VERIFICATION_FAILED,
+        Event.BACKUP_FAILED,
+        Event.LOW_DISK_SPACE,
+        Event.SIGNAL_LOSS,
+    }
+)
 RATE_LIMITED = frozenset({Event.LOW_DISK_SPACE, Event.SIGNAL_LOSS})
 
 # (title, body with a tape name, body without one)
@@ -69,6 +78,11 @@ _WORDING: dict[Event, tuple[str, str, str]] = {
         "Backup finished",
         "{tape} has been copied to the backup and the copy was checked.",
         "The backup copy has been made and checked.",
+    ),
+    Event.BACKUP_FAILED: (
+        "Backup not finished",
+        "{tape} could not be backed up. The recording itself is unchanged.",
+        "A backup could not be finished. The recordings themselves are unchanged.",
     ),
     Event.LOW_DISK_SPACE: (
         "Disk space is running low",

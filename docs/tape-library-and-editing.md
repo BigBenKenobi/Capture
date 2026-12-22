@@ -104,8 +104,28 @@ it, writes its details, tape identity and part numbers into `tape.json`, and
 fills in the next name. A tape that needs a second recording gets Add another
 part. The queue is saved in the library folder and survives restarts.
 
-Finished recordings, check results and exports raise a desktop notification
-(not in offscreen test sessions).
+Once tapes are recorded, **Back up recorded tapes…** copies every tape that
+has no backup yet to a chosen drive, one at a time, and verifies each copy
+(the same verified backup as the Library's Back up button). A tape that cannot
+be backed up is marked with the reason and the others continue; running it
+again retries only what is left. A backup stops if a recording starts.
+**Make viewing copies** queues a copy of every recorded tape that has none on
+the Convert screen, with the settings shown there and each recording's own
+field order, and follows each copy to done or failed.
+
+Notifications (never sent from offscreen test sessions, never waited for):
+
+| When | Notification |
+|---|---|
+| Recording finished normally / did not finish normally | Recording finished / Recording interrupted (with the cause when known) |
+| Checks passed / failed | Verification passed / Verification failed |
+| The guard reports signal loss, no video frames or a blue no-signal screen, or the capture device is unplugged | Video signal lost, once when it begins; a dark or silent stretch alone is not announced |
+| Disk space reaches warning, critical or stop level | Disk space is running low, once per level |
+| Export or batch of viewing copies finished | Conversion finished |
+| Batch backup finished / some tapes not backed up | Backup finished / Backup not finished |
+
+`MainWindow.apply_notification_settings(raw)` switches to new preferences
+while the app runs.
 
 ## Verification status
 
@@ -118,7 +138,11 @@ Finished recordings, check results and exports raise a desktop notification
 | Edit and Library screens, window wiring | Automated offscreen, CLOUD: passed |
 | Edit and Library screens on the Fedora desktop (layout, picture stepping speed) | PENDING: LOCAL HARDWARE |
 | Export from a real USB-Live2 capture | PENDING: LOCAL HARDWARE |
+| Batch backup and batch viewing copies from the Queue screen | Automated offscreen, CLOUD: passed (backup with real files; conversion with the Convert screen's queue, not a finished encode) |
+| Signal-loss, low-disk, unplugged-device and interrupted notifications | Automated, CLOUD: passed with simulated health reports |
 | Desktop notification and sound delivery on the Fedora desktop | PENDING: LOCAL HARDWARE |
+| Signal-loss and unplugged-device notifications from the real USB-Live2 | PENDING: LOCAL HARDWARE |
+| Batch backup to a real external drive | PENDING: LOCAL HARDWARE |
 | Thumbnail and export speed on a multi-hour master | PENDING: LOCAL HARDWARE |
 | Cutting real VHS material between programmes | PENDING: REAL VHS |
 
@@ -128,4 +152,7 @@ Finished recordings, check results and exports raise a desktop notification
   through the whole master once (no decoding). It is cached afterwards.
 * Sound that begins before the first exported frame is not included; sound
   that runs past the last frame of the tape is.
-* The Queue screen tracks recording and check results; batch conversion and batch backup are planned by `capture.workflow.batch` but are not yet started from the screen.
+* A viewing copy still being made when the app closes is shown as waiting in
+  the Queue after a restart, even if the Convert screen goes on to finish it.
+* Which conditions count as signal loss rests on the guard's thresholds, which
+  are estimates until tuned on real USB-Live2 no-signal output.
