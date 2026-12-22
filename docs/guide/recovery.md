@@ -8,8 +8,13 @@ last half second normally survives.
 
 ## What Capture does
 
-When Capture starts, it looks for recordings that never finished. If it finds any, the
-Record tab shows a **Recover** button saying how many.
+When Capture starts, it looks for recordings whose file was never finished. If it finds any,
+the Record tab shows a **Recover** button saying how many.
+
+**Recover** appears only when a recording was cut off before its file was finished, such as
+by a crash or a power cut. An unplugged USB-Live2 is different: the file is finished properly
+with everything recorded up to that moment, so the recording is kept, complete as far as it
+goes and marked **Interrupted**, and there is nothing to recover and no Recover button.
 
 Recovery:
 

@@ -31,6 +31,7 @@ It checks the most common causes and says what to do about each.
 | A signal warning during recording | It is recorded as an event and the recording continues. Look at that moment afterwards on the quality timeline |
 | Recording stopped by itself | Read the message on the Record tab. Causes: the timer, end-of-tape set to stop automatically, low disk space, or the device disappearing |
 | "Interrupted" after a crash or power cut | See [Recovering an interrupted recording](recovery.md) |
+| "Interrupted" after the USB-Live2 was unplugged, and no Recover button | Expected. The file was finished properly up to the moment of unplugging, so nothing needs recovering |
 | Checks failed | See [Checking a recording](recording-verification.md). The master is kept |
 
 ## Copies and conversion
