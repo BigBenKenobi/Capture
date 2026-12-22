@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.bigbenkenobi.Capture</id>
+  <name>Capture</name>
+  <summary>Digitise, check and preserve analogue video tapes</summary>
+  <!-- The licence of this metadata file only. -->
+  <metadata_license>CC0-1.0</metadata_license>
+  <!-- The project licence has not been chosen yet; see docs/licensing.md. -->
+  <project_license>LicenseRef-proprietary</project_license>
+  <developer id="io.github.bigbenkenobi">
+    <name>Capture project</name>
+  </developer>
+  <description>
+    <p>
+      Capture records analogue video, such as VHS tapes, through a Hauppauge USB-Live2 into
+      lossless preservation masters, and proves that what was saved matches what was captured.
+    </p>
+    <ul>
+      <li>Lossless FFV1 video and PCM sound in Matroska, with the original interlacing</li>
+      <li>Automatic checks of content and timing after every recording</li>
+      <li>Archival checksums and independently verified backup copies</li>
+      <li>A tape library with non-destructive trimming and splitting</li>
+      <li>Viewing copies for televisions, computers and phones</li>
+    </ul>
+    <p>
+      Recordings and settings are kept in your home folder and are never changed by installing,
+      upgrading or removing the application.
+    </p>
+  </description>
+  <launchable type="desktop-id">io.github.bigbenkenobi.Capture.desktop</launchable>
+  <url type="homepage">https://github.com/BigBenKenobi/Capture</url>
+  <url type="bugtracker">https://github.com/BigBenKenobi/Capture/issues</url>
+  <provides>
+    <binary>capture</binary>
+  </provides>
+  <categories>
+    <category>AudioVideo</category>
+    <category>Video</category>
+    <category>Recorder</category>
+  </categories>
+  <content_rating type="oars-1.1"/>
+</component>

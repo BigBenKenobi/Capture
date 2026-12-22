@@ -17,7 +17,9 @@ src/capture/
     ui/                 Qt (PySide6) window
         main_window.py        Record and Library tabs, theme, main()
         convert_tab.py        Convert tab and its FFmpeg command builders
-    settings/           paths and, later, user settings
+    settings/           paths, the settings store (store.py) and `capture settings`;
+                        see docs/settings-and-setup.md
+    firstrun/           first-run setup checks and `capture setup-check`
     metadata/           versioned schemas, atomic writes, state model (Milestone 1.5 / 1.6)
     events/             quality events and the timeline model (format shared with the live detectors)
     calibration/        field order, audio sync, device profiles, end-of-tape monitor, master scans;

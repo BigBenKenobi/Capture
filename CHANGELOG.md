@@ -76,6 +76,23 @@ development plan (v0.2 engineering foundation, v0.3 reliable recording, and so o
   `<checkout>/captures`, so existing sessions stay visible. A folder chosen in the app is
   remembered as before.
 
+- Release preparation (Milestone 6, first part):
+  - Settings store (`capture.settings.store`): one versioned, atomically written file in
+    `~/.config/capture`, covering every setting in plan section 6.1, with validation, import,
+    export and restore defaults. A damaged settings file is set aside, never deleted.
+    `capture settings` shows and changes settings from a terminal.
+  - First-run setup checks (`capture.firstrun`, `capture setup-check`): FFmpeg presence, version
+    and features, viewing-copy encoders, capture and audio device discovery and permissions,
+    the recording folder, free space, and an optional ten-second test recording, each with a
+    plain-language explanation and fix.
+  - Fedora RPM (`packaging/`): spec, desktop launcher, icon and software-centre metadata, with a
+    reproducible build script. The package has no scripts and owns nothing outside `/usr`.
+  - Package workflow: builds the RPM twice and compares, then tests clean install, upgrade and
+    removal on Fedora 45, proving that an existing recording and settings are byte-identical
+    afterwards. A `v*` tag publishes the RPM, source RPM and checksums as a GitHub release.
+  - `docs/licensing.md` (dependency licence review; the project licence is not yet chosen),
+    `docs/packaging.md` and `docs/settings-and-setup.md`.
+
 ## 0.1.0 (baseline, commit ae43552)
 
 - Lossless FFV1 + PCM Matroska capture from a PAL USB-Live2 with input-versus-decoded
