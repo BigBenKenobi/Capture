@@ -185,3 +185,31 @@ def test_evidence_accumulates_and_the_latest_is_found(tmp_path):
     assert profiles.latest_evidence(tmp_path, "audio-sync") == {"run": 2}
     with pytest.raises(ValueError):
         profiles.save_evidence(tmp_path, "notes", {})
+
+
+def test_device_details_come_from_the_provenance_record(tmp_path):
+    empty = profiles.describe_capture(tmp_path)
+    assert empty["hardware"] == HardwareIdentity() and empty["video_input"] == ""
+    record = {
+        "capture_device": {
+            "video": {
+                "name": "Hauppauge USB Live 2",
+                "driver": "em28xx",
+                "stable_paths": ["/dev/v4l/by-path/pci-0000", "/dev/v4l/by-id/usb-Hauppauge-video-index0"],
+                "usb": {"vendor_id": "2040", "product_id": "c220", "serial": "0012345"},
+            },
+            "audio": {"device": "hw:CARD=Live2,DEV=0"},
+        },
+        "settings": {"video_standard": "pal", "video_input": 0, "audio_input": "hw:CARD=Live2,DEV=0", "width": 720},
+    }
+    (tmp_path / "provenance.json").write_text(json.dumps(record))
+    found = profiles.describe_capture(tmp_path)
+    assert found["hardware"] == HardwareIdentity(
+        "2040", "c220", "0012345", "em28xx", "Hauppauge USB Live 2",
+        "/dev/v4l/by-id/usb-Hauppauge-video-index0", "hw:CARD=Live2,DEV=0",
+    )  # fmt: skip
+    assert (found["video_standard"], found["video_input"]) == ("PAL", "0")
+    assert found["capture_settings"] == {"width": 720}
+    for damaged in ("{broken", "[]", json.dumps({"capture_device": "none", "settings": []})):
+        (tmp_path / "provenance.json").write_text(damaged)
+        assert profiles.describe_capture(tmp_path)["hardware"] == HardwareIdentity()

@@ -41,6 +41,11 @@ development plan (v0.2 engineering foundation, v0.3 reliable recording, and so o
 - Quality event timeline model (`capture.events`): merges live signal events, scan results
   and bookmarks; jump targets; reports as text, Markdown, CSV and JSON.
 - `docs/calibration.md`: the calibration and audio sync guide, including tolerances.
+- Calibrate tab in the app: side-by-side TFF/BFF field-order preview with slow motion and
+  field and frame stepping, field-order measurement and per-tape override; audio sync
+  measurement with a waveform and hand-picked cue pairs; the quality event timeline with
+  jump-to-event, bookmarks, master scan and report export; device profiles with import and
+  export.
 - NumPy is now a dependency (`python3-numpy` on Fedora), used for picture and sound analysis.
 - Persistent rotating application log, per-conversion logs, crash reports for unhandled
   exceptions on any thread, a "Copy technical details" button and an exportable diagnostic

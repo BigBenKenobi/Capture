@@ -283,3 +283,22 @@ def waveform(samples: np.ndarray, buckets: int) -> np.ndarray:
     low = np.minimum.reduceat(mono, starts)
     high = np.maximum.reduceat(mono, starts)
     return (np.stack([low, high], axis=1) / 32768.0).astype(np.float32)
+
+
+def grab_frame(info: MediaInfo, frame: int, width: int, height: int) -> bytes | None:
+    """One frame as packed RGB bytes (``width * height * 3``), or None past the end.
+
+    For looking at a picture, not for measuring it: the scaling ignores field structure.
+    """
+    frame = max(0, min(int(frame), max(0, info.frame_count - 1)))
+    span = window(info, float(frame / info.fps), float(1 / info.fps))
+    command = [FFMPEG, "-v", "error", "-nostdin"]
+    if span.seek > 0:
+        command += ["-ss", f"{span.seek:.6f}"]
+    command += ["-i", str(info.path), "-map", "0:v:0", "-frames:v", "1", "-vf",
+                f"scale={width}:{height}:flags=bilinear,format=rgb24", "-f", "rawvideo", "pipe:1"]  # fmt: skip
+    size = width * height * 3
+    for data in _stream(command, size, f"a frame from {info.path.name}"):
+        if len(data) == size:
+            return data
+    return None
