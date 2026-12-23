@@ -116,6 +116,10 @@ def probe_source(path: Path | str, tools: Tools | None = None) -> SourceProbe:
     if duration <= 0:
         raise ConversionError(f"{Path(path).name} has no finalised duration; it may be an interrupted recording.")
     origin = _float(container.get("start_time"))
+    if origin > 0 and "matroska" in container.get("format_name", ""):
+        # Matroska's "duration" is the time of the last packet's end, counted from zero. A capture
+        # device can deliver its first frame late, so the content is shorter by the start time.
+        duration = max(0.0, duration - origin) or duration
     return SourceProbe(
         duration=duration,
         width=int(video.get("width", 0)),

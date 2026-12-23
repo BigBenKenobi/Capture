@@ -19,6 +19,9 @@ Work for v0.3 and later goes here.
 
 ### Fixed
 
+- Viewing copies of a recording whose first frame arrived more than a quarter of a second late
+  were made correctly and then discarded, because the expected length included that delay. Seen
+  on the first real VHS tape.
 - A recording whose master was finished but never checked is now checked: Capture closed or
   crashed while recording (FFmpeg finishes the file by itself), or a recording cut short by an
   unplugged device with its check postponed. It follows the "check a recording when it finishes"
