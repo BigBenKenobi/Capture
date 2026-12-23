@@ -272,6 +272,31 @@ def test_preservation_copy_is_identical_to_the_master(settings, master):
 # ------------------------------------------------------------------ picture
 
 
+def test_a_master_whose_first_frame_arrived_late_still_converts(settings, master, tmp_path):
+    """Seen with a USB-Live2 on the em28xx driver: picture from 0.608 s, sound a second later."""
+    late = tmp_path / "Tape-late" / "master.mkv"
+    late.parent.mkdir()
+    ffmpeg(
+        settings,
+        *("-itsoffset", "0.608", "-i", str(master), "-itsoffset", "1.608", "-i", str(master)),
+        *("-map", "0:v:0", "-map", "1:a:0", "-c", "copy", "-copyts", "-t", "4.608", str(late)),
+    )
+    container = probe_json(late, settings.tools)["format"]
+    assert float(container["start_time"]) == pytest.approx(0.608, abs=0.002)
+    length = float(container["duration"]) - 0.608
+    assert probe_source(late, settings.tools).duration == pytest.approx(length, abs=0.002)
+
+    output, _ = convert(settings, late, settings.capabilities.adapt(recipe_for("viewing-h264", TFF))[0], "late-start")
+    assert float(probe_json(output, settings.tools)["format"]["duration"]) == pytest.approx(length, abs=0.1)
+    # The sound keeps its place against the picture.
+    gap = float(stream(output, "audio", settings)["start_time"]) - float(
+        stream(output, "video", settings)["start_time"]
+    )
+    assert gap == pytest.approx(1.0, abs=0.03)
+    copied, _ = convert(settings, late, recipe_for("preservation-copy", TFF), "late-copy")
+    assert float(probe_json(copied, settings.tools)["format"]["duration"]) == pytest.approx(length, abs=0.1)
+
+
 def test_square_pixel_and_widescreen_shapes(settings, master):
     square = lossless(video=VideoOutput(codec="ffv1", pix_fmt="yuv422p", square_pixels=True))
     output, _ = convert(settings, master, square, "square", end=0.4)
