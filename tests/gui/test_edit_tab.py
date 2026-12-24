@@ -150,3 +150,14 @@ def test_unsaved_edits_are_kept_when_the_person_says_no(qapp, tab, library):
     tab.ask = lambda text: False
     assert tab.open_session(library / "Tape-001") is False
     assert tab.editor is editor
+
+
+def test_exporting_while_a_tape_records_asks_first(qapp, tab, library):
+    editor = opened(qapp, tab, library)
+    editor.add_programme(0, 10)
+    asked = []
+    tab.recording_active = lambda: True
+    tab.ask = lambda text: asked.append(text) or False
+    tab.export_everything()
+    assert asked and "being recorded" in asked[0]
+    assert not tab.busy(), "declined: nothing was started"

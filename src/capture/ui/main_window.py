@@ -28,7 +28,7 @@ from PySide6.QtCore import QObject, QRect, QSettings, Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import QColor, QDesktopServices, QIcon, QImage, QPainter, QPixmap
 from PySide6.QtWidgets import (
     QApplication, QCheckBox, QComboBox, QFileDialog, QFormLayout, QGridLayout, QGroupBox, QHBoxLayout,
-    QLabel, QLineEdit, QMainWindow, QMenu, QMessageBox, QPushButton,
+    QFrame, QLabel, QLineEdit, QMainWindow, QMenu, QMessageBox, QPushButton, QScrollArea,
     QSizePolicy, QSpinBox, QTabWidget, QToolButton, QVBoxLayout, QWidget,
 )
 
@@ -366,7 +366,7 @@ class PreviewView(QLabel):
     def __init__(self):
         super().__init__("No picture")
         self.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.setMinimumSize(480, 360)
+        self.setMinimumSize(384, 288)  # Small enough for the Record tab to fit a 1366 x 768 laptop screen.
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
         self.setStyleSheet("background: #000; color: #777; border-radius: 10px;")
         self.image = None
@@ -511,6 +511,7 @@ class RecordTab(QWidget):
         self.device_row.setLayout(device_row)
         device_row.setContentsMargins(0, 0, 0, 0)
         form.addRow("Device", self.device_row)
+        self.form = form
         form.addRow("Input", self.input)
         form.addRow("Preview fields", self.field)
         form.addRow(self.display_awake)  # across both columns, so its text is never cut short
@@ -711,9 +712,9 @@ class RecordTab(QWidget):
         self.device.setVisible(len(self.devices) > 1)
         legacy = find_devices()  # The USB-Live2 lookup proven on the hardware; kept as the first answer for it.
         if legacy[0] and (not chosen or os.path.realpath(chosen.video) == os.path.realpath(legacy[0])):
-            self.device_row.setVisible(not self.synthetic)
+            self.form.setRowVisible(self.device_row, not self.synthetic)  # the "Device" label goes with it
             return legacy[0], self.default_audio or legacy[1]
-        self.device_row.setVisible(bool(chosen) and not self.synthetic)
+        self.form.setRowVisible(self.device_row, bool(chosen) and not self.synthetic)
         if not chosen:
             return legacy
         return chosen.video, self.default_audio or chosen.audio
@@ -882,7 +883,8 @@ class RecordTab(QWidget):
         policy = disk_guard.DiskPolicy(**chosen["disk_policy"]) if chosen else disk_guard.DEFAULT_POLICY
         space = disk_guard.preflight(self.root, self.duration or None, policy)
         if space.storage != disk_guard.STORAGE_OK:
-            self.result.setText(f"<b>Cannot use this folder.</b><br>{self.root}<br>{space.message}")
+            self.result.setText(f"<b>Cannot use this folder.</b><br>{html.escape(str(self.root))}<br>"
+                                f"{html.escape(space.message)}")
             return
         if space.level == disk_guard.STOP:
             answer = QMessageBox.warning(self, "Not enough disk space",
@@ -925,7 +927,7 @@ class RecordTab(QWidget):
         try:
             (output.parent).mkdir(parents=True, exist_ok=True)
         except OSError as error:
-            self.result.setText(f"<b>Cannot create the recordings folder.</b><br>{error}")
+            self.result.setText(f"<b>Cannot create the recordings folder.</b><br>{html.escape(str(error))}")
             self.set_state("idle")
             self.restart_idle()
             return
@@ -1084,7 +1086,7 @@ class RecordTab(QWidget):
     def recovery_done(self, results):
         lines = []
         for session, result in results:
-            name = Path(session).name
+            name = html.escape(Path(session).name)
             if result.get("outcome") == "recovered":
                 try:
                     update_state(session, reason=f"recovery attempt {result.get('attempt')}", live=False,
@@ -1098,7 +1100,8 @@ class RecordTab(QWidget):
                              f"{result.get('recovered_file')}; it {check}. The recording is incomplete. "
                              "It can now be played from the Library and converted.")
             else:
-                lines.append(f"<b>{name}</b>: could not be recovered. " + " ".join(result.get("problems", [])[:2]))
+                lines.append(f"<b>{name}</b>: could not be recovered. "
+                             + html.escape(" ".join(result.get("problems", [])[:2])))
             log.info("Recovery of %s: %s", session, result.get("outcome"))
         self.result.setText("<br>".join(lines))
         self.find_interrupted()
@@ -1283,7 +1286,7 @@ class RecordTab(QWidget):
                          f"{max(abs(clock_info['master_minus_device_start_seconds']), abs(clock_info['master_minus_device_end_seconds'])) * 1000:.1f} ms.")
         elif integrity is IntegrityState.FAILED:
             text = "<b style='color:#ef5350'>✘ Checks failed.</b><br>" + "<br>".join(
-                report.get("errors", [])[:5])
+                html.escape(str(error)) for error in report.get("errors", [])[:5])
             if device_loss.get("why_not"):
                 text += ("<br>Losing the capture device does not explain all of this: "
                          f"{html.escape(str(device_loss['why_not']))}.")
@@ -1351,6 +1354,37 @@ class CrashNotifier(QObject):
     crashed = Signal(str, object)
 
 
+class ScrollingTabs(QTabWidget):
+    """Tabs whose pages scroll when the window is smaller than a page needs.
+
+    Without this the window could not be made smaller than its largest tab (about 1300 x 800),
+    which put buttons off the screen of a small laptop. Callers keep using the page widgets:
+    ``currentWidget`` and ``setCurrentWidget`` speak of pages, not of the scroll areas.
+    """
+
+    def __init__(self):
+        super().__init__()
+        self.areas = {}
+
+    def addTab(self, page, label):  # noqa: N802 - Qt's name
+        area = QScrollArea()
+        area.setWidgetResizable(True)
+        area.setFrameShape(QFrame.Shape.NoFrame)
+        area.setWidget(page)
+        self.areas[page] = area
+        return super().addTab(area, label)
+
+    def page(self, index):
+        area = super().widget(index)
+        return area.widget() if isinstance(area, QScrollArea) else area
+
+    def currentWidget(self):  # noqa: N802 - Qt's name
+        return self.page(self.currentIndex())
+
+    def setCurrentWidget(self, page):  # noqa: N802 - Qt's name
+        super().setCurrentWidget(self.areas.get(page, page))
+
+
 class MainWindow(QMainWindow):
     def __init__(self, settings=None, store=None):
         super().__init__()
@@ -1360,7 +1394,7 @@ class MainWindow(QMainWindow):
         self.crash_notifier = CrashNotifier()
         self.crash_notifier.crashed.connect(self.show_crash)
         self.crash_dialog = None
-        tabs = QTabWidget()
+        tabs = ScrollingTabs()
         self.record = RecordTab(self.settings)
         tabs.addTab(self.record, "Record")
         self.convert = ConvertTab(self.settings, lambda: self.record.root)
@@ -1378,6 +1412,7 @@ class MainWindow(QMainWindow):
         self.record.saved.connect(lambda *_: self.library.refresh())  # listed while its check runs
         tabs.addTab(self.library, "Library")
         self.edit = EditTab(lambda: self.record.root)
+        self.edit.recording_active = self.record.busy
         self.record.recorded.connect(lambda *_: self.edit.refresh())
         tabs.addTab(self.edit, "Edit")
         self.queue = QueueTab(self.record)
@@ -1424,7 +1459,12 @@ class MainWindow(QMainWindow):
         self.diagnostics.setMenu(menu)
         tabs.setCornerWidget(self.diagnostics, Qt.Corner.TopRightCorner)
         self.setCentralWidget(tabs)
-        self.resize(1100, 640)
+        self.setMinimumSize(900, 560)
+        # Open large enough for every tab to show whole where the screen allows it.
+        screen = QApplication.primaryScreen()
+        available = screen.availableGeometry().size() if screen is not None else None
+        self.resize(min(1320, available.width()) if available else 1320,
+                    min(840, available.height() - 40) if available else 840)
         app_settings.install(self, store)
 
     def selected_sessions(self):
@@ -1651,6 +1691,8 @@ QCheckBox::indicator { width: 16px; height: 16px; border-radius: 4px; border: 1p
 QCheckBox::indicator:checked { background: #e53935; border: 1px solid #e53935; image: url(ASSETS/check.svg); }
 QScrollBar:vertical { background: transparent; width: 10px; margin: 2px; }
 QScrollBar::handle:vertical { background: #3a3d44; border-radius: 4px; min-height: 30px; }
+QScrollBar:horizontal { background: transparent; height: 10px; margin: 2px; }
+QScrollBar::handle:horizontal { background: #3a3d44; border-radius: 4px; min-width: 30px; }
 QScrollBar::add-line, QScrollBar::sub-line { height: 0; width: 0; }
 QScrollBar::add-page, QScrollBar::sub-page { background: transparent; }
 QToolTip { background: #2a2c31; color: #e6e6e6; border: 1px solid #3a3d44; }

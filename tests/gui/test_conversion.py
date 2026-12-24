@@ -257,17 +257,24 @@ def test_auto_convert_queues_a_verified_recording_only_when_its_field_order_is_k
     assert convert.jobs[0].spec().source == known and SourceInfo().field_order == "unknown"
 
 
-def test_previews_render_for_a_chosen_master(window, tmp_path):
+def test_previews_render_for_a_chosen_master(window, tmp_path, wait_until):
     master = make_master(tmp_path / "captures" / "preview", 2)
     convert = window.convert
     convert.set_source(master)
     choose(convert, "viewing-h264")
     convert.render_preview()
+    assert "preview" in convert.background_tasks, "FFmpeg runs off the window's thread"
+    wait_until(lambda: not convert.background_tasks, 60, "the preview pictures")
     assert convert.before.picture is not None and convert.after.picture is not None
     convert.preview_mode.setCurrentText("Split screen")
+    convert.after.show_picture(None)
     convert.render_preview()
-    assert convert.after.picture is not None and convert.before.isHidden()
+    convert.render_preview()  # asked again while drawing: drawn once more afterwards, never two at once
+    wait_until(lambda: not convert.background_tasks and convert.after.picture is not None, 60, "the split preview")
+    assert convert.before.isHidden()
     convert.check_clipping()
+    assert "Measuring" in convert.audio_note.text()
+    wait_until(lambda: "levels" not in convert.background_tasks, 60, "the level check")
     assert "No clipping detected" in convert.audio_note.text()
 
 

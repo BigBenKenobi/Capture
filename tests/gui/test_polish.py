@@ -171,3 +171,23 @@ def test_record_panel_grows_with_a_wider_font_but_not_without_limit(window, qapp
     qapp.processEvents()
     assert main_window.SIDE_PANEL_WIDTH < record.side.width() <= main_window.SIDE_PANEL_WIDEST
     assert record.end_of_tape.mode.width() >= record.end_of_tape.mode.sizeHint().width()
+
+
+def test_the_window_fits_a_small_laptop_screen(window, qapp):
+    tabs = window.centralWidget()
+    assert window.minimumSizeHint().width() <= 900 and window.minimumSizeHint().height() <= 560
+    window.resize(1024, 600)
+    qapp.processEvents()
+    assert (window.width(), window.height()) == (1024, 600), "it used to refuse anything under about 1300 x 800"
+    for index in range(tabs.count()):
+        tabs.setCurrentIndex(index)
+        assert tabs.currentWidget() is tabs.page(index), "callers still see the pages, not the scroll areas"
+    tabs.setCurrentWidget(window.library)
+    assert tabs.currentWidget() is window.library and tabs.currentIndex() == 2
+
+
+def test_the_device_label_is_hidden_with_its_row_and_copies_are_not_automatic_at_first(window):
+    record = window.record
+    record.source.setCurrentIndex(record.source.findData("synthetic"))
+    assert not record.form.isRowVisible(record.device_row), "no bare 'Device' label beside nothing"
+    assert window.settings.value("auto_convert", None) in (None, "false")

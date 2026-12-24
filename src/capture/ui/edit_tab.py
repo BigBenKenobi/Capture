@@ -199,6 +199,7 @@ class EditTab(QWidget):
     def __init__(self, get_root: Callable[[], Path]):
         super().__init__()
         self.get_root = get_root
+        self.recording_active: Callable[[], bool] = lambda: False  # Set by the window: is a tape being recorded?
         self.session: Path | None = None
         self.info: MasterInfo | None = None
         self.index: FrameIndex | None = None
@@ -384,7 +385,14 @@ class EditTab(QWidget):
         self.programmes.clear()
         self.picture.setPixmap(QPixmap())
         self.picture.setText("Reading the recording…")
-        self.say("Reading the recording. The first time, a long tape can take a few minutes to index.")
+        self.say(
+            "Reading the recording. The first time, a long tape can take a few minutes to index."
+            + (
+                " A tape is being recorded: this runs at low priority and may take longer."
+                if self.recording_active()
+                else ""
+            )
+        )
         if self.sessions.findData(str(session)) < 0:
             self.sessions.addItem(session.name, str(session))
         self.sessions.setCurrentIndex(self.sessions.findData(str(session)))
@@ -654,6 +662,11 @@ class EditTab(QWidget):
 
     def start_export(self, names: list[str]) -> None:
         if not self.editor or not self.session or self.exporting is not None or not names:
+            return
+        if self.recording_active() and not self.ask(
+            "A tape is being recorded right now. An export reads and writes a lot on the same disk, which can "
+            "disturb the recording.\n\nIt is safer to export after the recording has finished. Export anyway?"
+        ):
             return
         if self.editor.dirty and not self.save():
             return

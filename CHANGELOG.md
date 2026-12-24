@@ -27,6 +27,17 @@ Work for v0.3 and later goes here.
 
 ### Fixed
 
+- The window fits a small laptop screen. It could not be made smaller than about 1300 by 800,
+  which put buttons off a 1366 by 768 screen. Each tab now scrolls when the window is smaller
+  than it needs, the window can shrink to 900 by 560, and it opens at a size the screen has.
+- The Convert tab no longer freezes the window while FFmpeg draws a preview, prepares an
+  audio audition or measures levels. These run in the background; a preview asked for while
+  one is being drawn is drawn next, never two at once.
+- Smaller fixes: "Convert automatically after each good recording" starts unticked, as the
+  guide says; the Record tab no longer shows a bare "Device" label with the test signal; "Save
+  details" in the Library stays in view below the form; the Edit tab asks before starting an
+  export while a tape is recording; folder names and error text are shown literally in
+  result messages.
 - End-of-tape detection now recognises static (snow), which many players show after the
   last recording instead of a blue or black screen. Static is only named when the picture
   has no structure and nothing carries over from one second to the next, so a noisy or

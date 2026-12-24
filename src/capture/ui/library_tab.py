@@ -250,12 +250,18 @@ class LibraryTab(QWidget):
         side = QVBoxLayout(panel)
         side.addWidget(self.summary)
         side.addLayout(form)
-        side.addWidget(self.save_details, alignment=Qt.AlignmentFlag.AlignRight)
         side.addStretch()
         scroll = QScrollArea()
         scroll.setWidgetResizable(True)
         scroll.setWidget(panel)
         self.details = panel
+        # The button stays in view below the scrolling form; it used to sit under the last field,
+        # out of sight on most screens.
+        right = QWidget()
+        right_column = QVBoxLayout(right)
+        right_column.setContentsMargins(0, 0, 0, 0)
+        right_column.addWidget(scroll, 1)
+        right_column.addWidget(self.save_details, alignment=Qt.AlignmentFlag.AlignRight)
 
         left = QWidget()
         column = QVBoxLayout(left)
@@ -264,7 +270,7 @@ class LibraryTab(QWidget):
         column.addWidget(self.list, 1)
         split = QSplitter()
         split.addWidget(left)
-        split.addWidget(scroll)
+        split.addWidget(right)
         split.setStretchFactor(0, 3)
         split.setStretchFactor(1, 2)
         self.status = QLabel("")
