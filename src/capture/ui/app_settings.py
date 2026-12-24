@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import base64
 import logging
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -108,7 +109,7 @@ def value(widget, key: str, default: Any = None) -> Any:
 
 def apply_all(window) -> None:
     """Hand every stored choice to the part of the app that acts on it."""
-    for step in (apply_notifications, apply_background, apply_defaults):
+    for step in (apply_notifications, apply_background, apply_defaults, apply_recheck):
         try:
             step(window)
         except Exception:  # one unreadable setting must not stop the others, or the window
@@ -163,6 +164,48 @@ def apply_defaults(window) -> None:
         else:
             log.info("The default restoration preset %r is not among the saved presets.", preset)
         window._preset_applied = preset
+
+
+RECHECK_NOTIFY_EVERY_DAYS = 7
+
+
+def apply_recheck(window) -> None:
+    """How long a stored recording may go unchecked before the Library reminds."""
+    recheck = getattr(getattr(window, "library", None), "recheck", None)
+    if recheck is None:
+        return
+    if not getattr(recheck, "_announcing", False):
+        recheck.found.connect(lambda count: announce_recheck(window, count))
+        recheck._announcing = True
+    recheck.set_days(int(window.store.get("verification.recheck_days")))
+
+
+def announce_recheck(window, count: int) -> bool:
+    """A desktop notification that recordings are due, at most once a week. True when sent."""
+    if count <= 0:
+        return False
+    store: SettingsStore = window.store
+    now = datetime.now(UTC)
+    try:
+        previous = datetime.fromisoformat(store.get("verification.recheck_reminded_at") or "")
+        if now - previous < timedelta(days=RECHECK_NOTIFY_EVERY_DAYS):
+            return False
+    except (ValueError, TypeError):
+        pass  # never reminded, or an unreadable date: remind now
+    from ..notifications import Event
+
+    due = window.library.recheck.due
+    one = due[0].path.name if count == 1 and due else None
+    detail = None if one else f"{count} recordings are due."
+    sent = window.notifier.notify(Event.RECHECK_DUE, tape=one, detail=detail)
+    if sent.suppressed:
+        return False
+    try:
+        store.set("verification.recheck_reminded_at", now.isoformat(timespec="seconds"))
+        store.save()
+    except (SettingsError, OSError) as error:
+        log.warning("The reminder date could not be saved: %s", error)
+    return True
 
 
 def check_pending(window) -> int:

@@ -36,6 +36,10 @@ capture archive backup --library ~/Videos/Capture --to /run/media/you/Backup/Tap
 ## Check a recording or its backup later
 
 - **Check files** in the Library re-reads a recording against its checksums.
+- When a recording has not been checked for 180 days, the Library shows a reminder with a
+  **Check them now** button that checks every recording that is due, one after another.
+  Change the number of days, or turn the reminder off with 0, in **Settings > Checking
+  recordings**. A desktop notification about it is sent at most once a week.
 - `capture archive verify TAPE-FOLDER --backup /path/to/backup` re-reads the backup against
   the original's checksums.
 - `capture archive verify --library ~/Videos/Capture --older-than 180` checks everything not

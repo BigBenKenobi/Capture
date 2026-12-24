@@ -46,6 +46,7 @@ from ..metadata.session import load_session
 from ..metadata.states import IntegrityState
 from ..metadata.tape import TapeMetadata, load_tape, save_tape, validate
 from .archive_actions import ArchiveActions
+from .recheck_reminder import RecheckReminder
 
 log = logging.getLogger("capture.library")
 
@@ -259,6 +260,9 @@ class LibraryTab(QWidget):
         layout.addLayout(self.buttons)
         # Check and back-up controls for the selected recording (capture.ui.archive_actions).
         self.archive = ArchiveActions(self, getattr(record, "settings", None))
+        # Appears only when stored recordings are due to be checked again.
+        self.recheck = RecheckReminder(self)
+        layout.addWidget(self.recheck)
         layout.addWidget(self.archive)
         layout.addWidget(self.status)
         record.recorded.connect(lambda *_: self.refresh())

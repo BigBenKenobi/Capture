@@ -7,6 +7,14 @@ development plan (v0.2 engineering foundation, v0.3 reliable recording, and so o
 
 Work for v0.3 and later goes here.
 
+### Added
+
+- Re-check reminder. When a stored recording has not been re-read against its checksums for
+  180 days, the Library shows a reminder naming the recordings that are due, with a button that
+  checks them all one after another. The number of days is a setting (0 turns it off), and a
+  desktop notification about it is sent at most once a week. Looking for due recordings reads
+  only small history files and never happens while recording.
+
 ### Documentation
 
 - The README is now a short introduction. The recorder's test evidence and hardware checklist
