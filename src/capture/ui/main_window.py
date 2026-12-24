@@ -1404,6 +1404,8 @@ class MainWindow(QMainWindow):
         self.watch = RecordingWatch(self.notifier)
         self.record.bridge.phase.connect(self.watch_phase)
         self.record.bridge.health.connect(self.watch.health)
+        self.saved_notified = set()
+        self.record.saved.connect(self.notify_saved)
         self.record.recorded.connect(self.notify_recorded)
         self.edit.signals.exported.connect(self.notify_exported)
         self.queue.set_converter(self.convert)
@@ -1474,15 +1476,41 @@ class MainWindow(QMainWindow):
         self.crash_dialog = box
         box.show()
 
-    def notify_recorded(self, folder, passed):
-        """A recording has finished and been checked: tell the person, who may be in another room."""
+    def interruption_detail(self, folder):
+        """Why this recording (not whichever finished last) ended by itself, or an empty string."""
+        report = read_json(Path(folder) / "report.json", None)
+        if not isinstance(report, dict):  # No report on disk: only the recording just ended can say why.
+            output = getattr(self.record, "output", None)
+            report = (getattr(self.record, "last_report", None) or {}) if output and Path(output) == Path(folder) else {}
+        causes = (report.get("reliability") or {}).get("failure_causes") or []
+        return str(causes[0].get("message") or "") if causes and isinstance(causes[0], dict) else ""
+
+    def notify_saved(self, folder):
+        """The tape has stopped and its file is finished: say so now, not when the check ends."""
         try:
             interrupted = load_session(folder).state.recording is RecordingState.INTERRUPTED
         except Exception:  # noqa: BLE001 - a damaged session file must not lose the notification
             interrupted = False
-        causes = ((getattr(self.record, "last_report", None) or {}).get("reliability") or {}).get("failure_causes")
-        detail = str(causes[0].get("message") or "") if causes and isinstance(causes[0], dict) else ""
-        self.watch.finished(interrupted, passed, tape=Path(folder).name, detail=detail or None)
+        self.saved_notified.add(str(folder))
+        self.watch.finished(interrupted, None, tape=Path(folder).name,
+                            detail=self.interruption_detail(folder) or None)
+
+    def notify_recorded(self, folder, passed):
+        """A recording's check has ended (or it never started): tell the person, who may be in another room."""
+        if str(folder) in self.saved_notified:  # The finish was announced at the save; only the check is news.
+            self.saved_notified.discard(str(folder))
+            self.notifier.notify(Event.VERIFICATION_COMPLETED if passed else Event.VERIFICATION_FAILED,
+                                 tape=Path(folder).name)
+            return
+        if not self.record.has_master(folder):
+            self.watch.finished(True, None, tape=Path(folder).name, detail="The recording did not start.")
+            return
+        try:
+            interrupted = load_session(folder).state.recording is RecordingState.INTERRUPTED
+        except Exception:  # noqa: BLE001 - a damaged session file must not lose the notification
+            interrupted = False
+        self.watch.finished(interrupted, passed, tape=Path(folder).name,
+                            detail=self.interruption_detail(folder) or None)
 
     def watch_phase(self, phase):
         if phase == "recording":

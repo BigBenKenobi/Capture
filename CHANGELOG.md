@@ -27,6 +27,12 @@ Work for v0.3 and later goes here.
 
 ### Fixed
 
+- The Queue tab and the "recording finished" notification no longer wait for the background
+  check, which can run long after a three hour tape stops. The queue marks the tape recorded
+  and sets up the next one when the file is saved; the notification is sent then, and the
+  check's result follows as its own notification. A recording that never started is marked
+  in the queue and announced as a problem. The notification's reason now always comes from
+  the recording it is about. The automatic viewing copy still waits for a passed check.
 - Closing a laptop's lid during a recording no longer puts the computer to sleep. The sleep
   block did not cover the lid; Capture now also holds the lid lock, and says so at the start
   of a recording when the system refuses it. Not yet tried on a laptop.

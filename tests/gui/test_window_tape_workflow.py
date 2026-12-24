@@ -67,6 +67,26 @@ def test_finished_recordings_and_exports_are_announced(window, tmp_path):
     assert all("Tape-001" in n.title + n.body for n in seen)
 
 
+def test_the_finish_is_announced_at_the_save_and_the_check_result_later(window, tmp_path):
+    seen = []
+    window.notifier.add_backend(CallbackBackend(seen.append))
+    folder = str(tmp_path / "captures" / "Tape-001")
+    window.record.saved.emit(folder)
+    assert [n.event for n in seen] == [Event.RECORDING_COMPLETED], "said when the tape stops, not after the check"
+    window.record.recorded.emit(folder, True)
+    assert [n.event for n in seen] == [Event.RECORDING_COMPLETED, Event.VERIFICATION_COMPLETED]
+
+
+def test_a_recording_that_never_started_is_announced_as_a_problem(window, tmp_path):
+    seen = []
+    window.notifier.add_backend(CallbackBackend(seen.append))
+    folder = tmp_path / "captures" / "Tape-001"
+    (folder / "master.mkv").unlink()
+    window.record.recorded.emit(str(folder), False)
+    assert [n.event for n in seen] == [Event.RECORDING_INTERRUPTED]
+    assert "did not start" in seen[0].body
+
+
 def test_trouble_during_a_recording_is_announced_once(window, tmp_path):
     from types import SimpleNamespace
 
@@ -88,6 +108,7 @@ def test_an_interrupted_recording_is_announced_as_interrupted(window, tmp_path):
     window.notifier.add_backend(CallbackBackend(seen.append))
     folder = tmp_path / "captures" / "Tape-001"
     (folder / "report.json").unlink()  # the recorder never got to write its report
+    window.record.output = folder  # the recording that just ended; another recording's reason is never borrowed
     window.record.last_report = {"reliability": {"failure_causes": [{"message": "The capture device was unplugged."}]}}
     window.record.recorded.emit(str(folder), True)
     assert [n.event for n in seen] == [Event.RECORDING_INTERRUPTED, Event.VERIFICATION_COMPLETED]

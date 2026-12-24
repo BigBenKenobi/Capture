@@ -24,6 +24,7 @@ class FakeBridge(QObject):
 
 class FakeRecordTab(QObject):
     recorded = Signal(str, bool)
+    saved = Signal(str)
 
     def __init__(self, root):
         super().__init__()
@@ -157,3 +158,39 @@ def test_mistakes_are_explained(queue):
     tab.move(1)
     tab.remove()
     assert tab.list.count() == 0
+
+
+def test_the_queue_moves_on_when_the_file_is_saved_not_when_its_check_ends(queue):
+    tab, record = queue
+    tab.names.setText("Long tape, Next tape")
+    tab.add_names()
+    folder = record.root / "long-tape-2026-12-22_1000"
+    record.output = folder
+    folder.mkdir(parents=True)
+    record.bridge.phase.emit("recording")
+    (folder / "master.mkv").write_bytes(b"\x00" * 64)
+    (folder / "tape.json").write_text(json.dumps({"tape": "Long tape", "checks": "pending"}))
+    (folder / "report.json").write_text(
+        json.dumps({key: value for key, value in REPORT.items() if key != "automatic_checks"})
+    )
+    record.saved.emit(str(folder))  # the check of a three hour tape can run for a long time after this
+    assert "Recorded" in rows(tab)[0] and "checks waiting" in rows(tab)[0]
+    assert record.tape.text() == "Next tape", "the next tape is ready straight away"
+    record.recorded.emit(str(folder), True)
+    assert "checks done" in rows(tab)[0]
+    assert record.tape.text() == "Next tape"
+
+
+def test_a_recording_that_never_started_is_not_listed_as_recorded(queue):
+    tab, record = queue
+    tab.names.setText("Busy device, Next tape")
+    tab.add_names()
+    folder = record.root / "busy-device-2026-12-22_1000"
+    record.output = folder
+    folder.mkdir(parents=True)
+    record.bridge.phase.emit("recording")
+    (folder / "report.json").write_text(json.dumps({"errors": ["FFmpeg exited"], "clean_exit": False}))
+    record.recorded.emit(str(folder), False)
+    assert "Interrupted" in rows(tab)[0]
+    assert "did not start" in tab.status.text()
+    assert record.tape.text() == "Busy device", "the same tape stays ready to try again"
