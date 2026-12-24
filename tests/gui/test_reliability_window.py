@@ -305,6 +305,79 @@ def test_signal_loss_is_shown_as_its_own_outcome_with_the_times_and_never_as_a_p
     assert announced == [True]  # the master itself is verified, so later steps may use it
 
 
+def unplugged(make_tab, device_loss, errors=()):
+    """Show the outcome of a checked recording whose capture device was unplugged."""
+    import json
+
+    from capture.recording import lifecycle
+
+    record = make_tab([LIVE2])
+    session = faults.complete_session(record.root / "holiday-1992")
+    report = json.loads((session / "report.json").read_text())
+    report.update(
+        errors=list(errors),
+        clean_exit=False,
+        automatic_checks="fail" if errors else "incomplete",
+        stop={"reason": "capture finished", "terminated": False, "killed": False},
+        master={"video": {"discontinuities": 0}, "audio": {"discontinuities": 0}},
+        device_loss=device_loss,
+        reliability={
+            "failure_causes": [
+                {"kind": "device_disconnected", "message": "The capture device stopped responding or was unplugged."}
+            ]
+        },
+    )
+    (session / "report.json").write_text(json.dumps(report))
+    lifecycle.recording_finished(session, report, 0)
+    lifecycle.checking_finished(session, report)
+    announced = []
+    record.recorded.connect(lambda folder, passed: announced.append(passed))
+    record.output, record.tape_info = session, {"tape": "Holiday 1992"}
+    record.show_outcome(session, report)
+    return record, session, announced
+
+
+@pytest.mark.ffmpeg
+@pytest.mark.skipif(not shutil.which("ffmpeg"), reason="FFmpeg is required")
+def test_unplugged_recording_with_a_sound_master_reads_as_interrupted_not_failed(make_tab):
+    import json
+
+    from capture.metadata.states import IntegrityState
+
+    loss = {"explained": True, "set_aside_errors": ["Capture exited unexpectedly with status 0."]}
+    record, session, announced = unplugged(make_tab, loss)
+
+    text = record.result.text()
+    assert "stopped responding or was unplugged" in text  # why, first
+    assert "Recording was interrupted" in text and "What was saved passed its checks" in text
+    assert "Checks failed" not in text and "Saved and checked" not in text
+    assert not record.continue_button.isHidden()
+    state = load_session(session).state
+    assert (state.recording, state.integrity) == (RecordingState.INTERRUPTED, IntegrityState.PASSED)
+    assert json.loads((session / "tape.json").read_text())["checks"] == "pass"
+    assert announced == [True]
+
+
+@pytest.mark.ffmpeg
+@pytest.mark.skipif(not shutil.which("ffmpeg"), reason="FFmpeg is required")
+def test_unplugged_recording_with_a_damaged_master_still_reads_as_failed(make_tab):
+    import json
+
+    from capture.metadata.states import IntegrityState
+
+    errors = ["Capture exited unexpectedly with status 0.", "Master video decoded content differs at packet 212."]
+    loss = {"explained": False, "why_not": "the check found an error that a lost device does not explain"}
+    record, session, announced = unplugged(make_tab, loss, errors)
+
+    text = record.result.text()
+    assert "Checks failed" in text and "decoded content differs" in text
+    assert "does not explain all of this" in text
+    assert "passed its checks" not in text
+    assert load_session(session).state.integrity is IntegrityState.FAILED
+    assert json.loads((session / "tape.json").read_text())["checks"] == "fail"
+    assert announced == [False]
+
+
 # ---- continuing an interrupted tape after the app was closed and opened again
 
 

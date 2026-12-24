@@ -27,6 +27,10 @@ Work for v0.3 and later goes here.
 
 ### Fixed
 
+- A recording cut short by an unplugged capture device no longer reads as "Checks failed" when the
+  saved file is sound. The errors that only describe how the recording ended are set aside, and the
+  result says the recording was interrupted and that what was saved passed its checks. A master with
+  real damage, or an error the unplug does not explain, still fails.
 - Viewing copies of a recording whose first frame arrived more than a quarter of a second late
   were made correctly and then discarded, because the expected length included that delay. Seen
   on the first real VHS tape.
