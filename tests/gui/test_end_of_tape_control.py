@@ -197,3 +197,49 @@ def test_record_tab_stops_gracefully_when_the_monitor_asks(make_window):
     record.recorder = None
     record.end_of_tape.finish(None)
     record.set_state("idle")
+
+
+def test_static_is_recognised_and_a_noisy_or_black_and_white_picture_is_not():
+    import numpy as np
+
+    random = np.random.default_rng(7)
+
+    def grey(luma):
+        return np.repeat(np.clip(luma, 0, 255).astype(np.uint8)[..., None], 3, axis=2).tobytes()
+
+    def static():
+        return random.normal(110, 45, (HEIGHT, WIDTH))
+
+    def soften(noise):  # What a preview scaler does to static: neighbours share some of their value.
+        return (noise + np.roll(noise, 1, axis=1) * 0.5 + np.roll(noise, 1, axis=0) * 0.5) / 2
+
+    first = grey(static())
+    assert picture_condition(first, WIDTH, HEIGHT) == end_of_tape.NORMAL, "one frame alone cannot be called static"
+    assert picture_condition(grey(static()), WIDTH, HEIGHT, previous=first) == end_of_tape.SNOW
+    assert picture_condition(grey(soften(static())), WIDTH, HEIGHT, previous=grey(soften(static()))) == end_of_tape.SNOW
+    assert picture_condition(first, WIDTH, HEIGHT, previous=first) == end_of_tape.NORMAL, "a frozen frame is not static"
+    # A black-and-white scene, clean and through very heavy tape noise, is still a picture.
+    across, down = np.meshgrid(np.arange(WIDTH), np.arange(HEIGHT))
+    scene = 120 + 80 * np.sin(across / 23.0) * np.cos(down / 17.0)
+    assert picture_condition(grey(scene), WIDTH, HEIGHT, previous=grey(scene + 1)) == end_of_tape.NORMAL
+    noisy = [grey(scene + random.normal(0, 25, scene.shape)) for _ in range(2)]
+    assert picture_condition(noisy[1], WIDTH, HEIGHT, previous=noisy[0]) == end_of_tape.NORMAL
+    assert picture_condition(PICTURE, WIDTH, HEIGHT, previous=first) == end_of_tape.NORMAL
+
+
+def test_sustained_static_is_reported_as_a_possible_end_of_tape(control):
+    import numpy as np
+
+    random = np.random.default_rng(3)
+
+    def static():
+        luma = np.clip(random.normal(110, 45, (HEIGHT, WIDTH)), 0, 255).astype(np.uint8)
+        return np.repeat(luma[..., None], 3, axis=2).tobytes()
+
+    control.start()
+    second = run(control, PICTURE, 0, 30)
+    for moment in range(second, second + 400):
+        control.feed_frame(static())
+        control.tick(float(moment))
+    assert control.condition == end_of_tape.SNOW
+    assert "static" in control.monitor.decisions[-1]["message"]

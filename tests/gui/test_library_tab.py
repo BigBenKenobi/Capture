@@ -173,3 +173,50 @@ def test_rebuild_duplicates_and_opening(library):
     tab.request_edit()
     assert asked == [str(root / "Tape-003")]
     assert tab.list.currentItem().data(Qt.ItemDataRole.UserRole) == str(root / "Tape-003")
+
+
+def test_a_removed_recording_can_be_put_back_or_deleted_for_good(library):
+    tab, root = library
+    tab.removed_recordings()
+    assert "no removed recordings" in tab.status.text()
+    master = (root / "Tape-002" / "master.mkv").read_bytes()
+    select(tab, "School play")
+    tab.ask = lambda text: True
+    tab.ask_text = lambda title, label, value="": ("Tape-002", True)
+    tab.remove()
+    assert "Removed recordings" in tab.status.text()
+    tab.refresh()
+    assert "Tape-002" not in tab.status.text() and "School play" not in tab.status.text(), (
+        "not reported as a lost drive"
+    )
+
+    asked = []
+
+    def choose(answers):
+        answers = iter(answers)
+
+        def pick(title, label, options):
+            asked.append((label, options))
+            answer = next(answers)
+            return options[answer] if answer is not None else None
+
+        return pick
+
+    tab.choose = choose([0, 0])  # the only entry, then "put it back"
+    tab.removed_recordings()
+    assert "School play" in asked[0][1][0] and "1 removed recording" in asked[0][0]
+    assert (root / "Tape-002" / "master.mkv").read_bytes() == master and "School play" in names(tab)
+    assert not list((root / ".capture-trash").iterdir())
+
+    select(tab, "School play")
+    tab.remove()
+    tab.choose = choose([0, 1])  # "delete it for good"
+    tab.ask_text = lambda title, label, value="": ("wrong", True)
+    tab.removed_recordings()
+    assert list((root / ".capture-trash").iterdir()), "a wrong name deletes nothing"
+    tab.ask_text = lambda title, label, value="": ("Tape-002", True)
+    tab.choose = choose([0, 1])
+    tab.removed_recordings()
+    assert not list((root / ".capture-trash").iterdir()) and "deleted for good" in tab.status.text()
+    tab.choose = choose([None])
+    tab.removed_recordings()

@@ -45,6 +45,7 @@ from ..library.thumbnails import make_thumbnail
 from ..metadata.session import load_session
 from ..metadata.states import IntegrityState
 from ..metadata.tape import TapeMetadata, load_tape, save_tape, validate
+from ..recovery import container_state, recovered_copy
 from .archive_actions import ArchiveActions
 from .recheck_reminder import RecheckReminder
 
@@ -87,6 +88,14 @@ TEXT_FIELDS = (
 LONG_FIELDS = (("description", "Description"), ("operator_notes", "Operator notes"))
 LIST_FIELDS = ("people", "tags")
 REASONS = {"tape_id": "same tape", "checksum": "identical master", "content": "master looks identical"}
+
+
+def playable_master(folder: Path | str) -> Path:
+    """The file to hand to a video player: the master, or its recovered copy when it was never finished."""
+    master = SessionPaths(folder).master
+    if container_state(master)["state"] != "finalized":
+        return recovered_copy(folder) or master
+    return master
 
 
 def human_bytes(count: float) -> str:
@@ -204,6 +213,11 @@ class LibraryTab(QWidget):
             ("Edit…", "Mark, split and export programmes", self.request_edit),
             ("Rename…", "Change the tape's label", self.rename),
             ("Remove…", "Move this recording out of the library (nothing is deleted)", self.remove),
+            (
+                "Removed recordings…",
+                "Put a removed recording back, or delete it for good to free its disk space",
+                self.removed_recordings,
+            ),
         ):
             self.buttons.addWidget(self.button(text, tip, action))
         self.buttons.addStretch()
@@ -236,12 +250,18 @@ class LibraryTab(QWidget):
         side = QVBoxLayout(panel)
         side.addWidget(self.summary)
         side.addLayout(form)
-        side.addWidget(self.save_details, alignment=Qt.AlignmentFlag.AlignRight)
         side.addStretch()
         scroll = QScrollArea()
         scroll.setWidgetResizable(True)
         scroll.setWidget(panel)
         self.details = panel
+        # The button stays in view below the scrolling form; it used to sit under the last field,
+        # out of sight on most screens.
+        right = QWidget()
+        right_column = QVBoxLayout(right)
+        right_column.setContentsMargins(0, 0, 0, 0)
+        right_column.addWidget(scroll, 1)
+        right_column.addWidget(self.save_details, alignment=Qt.AlignmentFlag.AlignRight)
 
         left = QWidget()
         column = QVBoxLayout(left)
@@ -250,7 +270,7 @@ class LibraryTab(QWidget):
         column.addWidget(self.list, 1)
         split = QSplitter()
         split.addWidget(left)
-        split.addWidget(scroll)
+        split.addWidget(right)
         split.setStretchFactor(0, 3)
         split.setStretchFactor(1, 2)
         self.status = QLabel("")
@@ -316,7 +336,8 @@ class LibraryTab(QWidget):
         note = f"{self.list.count()} of {len(self.index.records())} recordings shown."
         if missing:
             note += (
-                f" No longer on disk: {', '.join(missing)}. Reconnect the drive, or rebuild the index to forget them."
+                f" Not found on this disk any more: {', '.join(missing)}. If they are on a drive that is"
+                " unplugged, reconnect it. Otherwise “Rebuild index” forgets them."
             )
         if rebuild:
             note = "Index rebuilt from the recording folders. " + note
@@ -425,7 +446,9 @@ class LibraryTab(QWidget):
     # --------------------------------------------------------------- actions
     def play(self, item) -> None:
         if item:
-            self.open_url(QUrl.fromLocalFile(str(SessionPaths(item.data(Qt.ItemDataRole.UserRole)).master)))
+            folder = item.data(Qt.ItemDataRole.UserRole)
+            # An interrupted master cannot be seeked in by most players; its recovered copy can.
+            self.open_url(QUrl.fromLocalFile(str(playable_master(folder))))
 
     def open_folder(self) -> None:
         if path := self.selected():
@@ -481,7 +504,69 @@ class LibraryTab(QWidget):
             return
         log.info("Moved %s to %s", path, moved)
         self.refresh()
-        self.say(f"Moved to {moved}. Nothing was deleted; move the folder back to restore it.")
+        if self.index is not None:  # It was removed on purpose: do not report it as a lost drive.
+            self.index.forget(name)
+            self.refresh(rescan=False)
+        self.say(
+            f"Removed “{name}” from the library. Nothing was deleted and it still uses its disk space. "
+            "“Removed recordings…” puts it back or deletes it for good."
+        )
+
+    def removed_recordings(self) -> None:
+        """Put a removed recording back, or delete it for good (the only place Capture deletes a master)."""
+        root = Path(self.record.root)
+        entries = actions.list_trash(root) if root.is_dir() else []
+        if not entries:
+            self.say("There are no removed recordings.")
+            return
+        labels = {}
+        for entry in entries:
+            size = sum(f.stat().st_size for f in entry.rglob("*") if f.is_file() and not f.is_symlink())
+            removed = datetime.fromtimestamp(entry.stat().st_mtime).strftime("%d %b %Y")
+            folder_name = actions.original_name(entry)
+            meta = load_tape(entry)
+            tape = meta.title or meta.label
+            title = f"{tape} ({folder_name})" if tape and tape != folder_name else folder_name
+            label = f"{title}  ·  removed {removed}  ·  {human_bytes(size)}"
+            while label in labels:
+                label += " "
+            labels[label] = entry
+        total = sum(f.stat().st_size for e in entries for f in e.rglob("*") if f.is_file() and not f.is_symlink())
+        picked = self.choose(
+            "Removed recordings",
+            f"{len(entries)} removed recording{'s' if len(entries) != 1 else ''} using {human_bytes(total)}. "
+            "Choose one:",
+            list(labels),
+        )
+        if picked not in labels:
+            return
+        entry = labels[picked]
+        name = actions.original_name(entry)
+        put_back, delete = "Put it back in the library", "Delete it for good (cannot be undone)"
+        action = self.choose("Removed recordings", f"What should happen to “{name}”?", [put_back, delete])
+        try:
+            if action == put_back:
+                restored = actions.restore_from_trash(entry)
+                log.info("Restored %s to %s", entry, restored)
+                self.refresh()
+                self.say(f"“{restored.name}” is back in the library.")
+            elif action == delete:
+                typed, accepted = self.ask_text(
+                    "Delete for good",
+                    f"This deletes the master and everything else in the folder. It cannot be undone.\n"
+                    f"Type the recording's name to delete it:\n{name}",
+                )
+                if not accepted:
+                    return
+                actions.delete_permanently(entry, typed.strip())
+                log.warning("Deleted for good: %s", entry)
+                self.say(f"“{name}” was deleted for good.")
+        except (actions.LibraryActionError, OSError) as error:
+            self.say(str(error), error=True)
+
+    def choose(self, title: str, label: str, options: list[str]) -> str | None:
+        text, accepted = QInputDialog.getItem(self, title, label, options, 0, False)
+        return text if accepted else None
 
     def find_duplicates(self) -> None:
         if self.index is None:

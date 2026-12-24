@@ -25,6 +25,7 @@ from .scan import HISTORY, MASTER, RECOVERY_DIR, evidence_path
 
 TIME_TOLERANCE = Fraction(1, 1000)  # Matroska's millisecond time base, as in the recorder's audit.
 HISTORY_SCHEMA = {"schema": "capture.recovery-history", "schema_version": 1}
+RECOVERY_MARGIN_BYTES = 200 * 1024 * 1024  # room for the decoded check lists and logs
 
 
 class RecoveryRefused(RuntimeError):
@@ -191,6 +192,17 @@ def recover_session(session, *, ffmpeg="ffmpeg", hash_master=False, timeout=None
     if marker_status(session)[0] == "live":
         raise RecoveryRefused("This session is still being recorded.")
     state = container_state(master)
+    if state["state"] not in ("missing", "empty"):
+        # The recovered copy is as large as the master. Refuse before writing anything, so a
+        # full disk is not left with a useless partial copy beside the recording.
+        needed = master.stat().st_size + RECOVERY_MARGIN_BYTES
+        free = shutil.disk_usage(session).free
+        if free < needed:
+            raise RecoveryRefused(
+                f"Not enough free space to recover this recording: {free / 1e9:.1f} GB free, about "
+                f"{needed / 1e9:.1f} GB needed. Free some space on this disk and try again; the recording "
+                "itself has not been changed."
+            )
     number, folder = _new_attempt_folder(session)
     entry = {
         "attempt": number,

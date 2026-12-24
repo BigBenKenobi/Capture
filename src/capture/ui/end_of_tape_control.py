@@ -24,26 +24,51 @@ log = logging.getLogger("capture.calibration")
 
 MODES = [("Monitor only", "monitor"), ("Stop automatically", "auto_stop")]
 STRIP = 8  # Rows at the bottom of the preview that carry its timing tags, not picture.
+SNOW_CARRY_OVER = 0.3  # Static: two frames a second apart correlate about 0; a noisy picture, well above.
 
 
-def picture_condition(pixels: bytes, width: int, height: int) -> str:
-    """Classify one RGB preview frame as normal, blank or blue."""
+def _luma(pixels: bytes, width: int, height: int):
     import numpy as np
 
     frame = np.frombuffer(pixels, dtype=np.uint8)
     if len(frame) != width * height * 3:
-        return end_of_tape.NORMAL
+        return None
     frame = frame.reshape(height, width, 3)[: height - STRIP].astype(np.float32)
+    return 16 + 0.257 * frame[..., 0] + 0.504 * frame[..., 1] + 0.098 * frame[..., 2]  # BT.601, video range.
+
+
+def picture_condition(pixels: bytes, width: int, height: int, previous: bytes | None = None) -> str:
+    """Classify one RGB preview frame as normal, blank, blue or static (snow).
+
+    Static is only named when ``previous`` (the frame judged before this one) is given and the
+    two frames have nothing in common: a real picture, however noisy, carries over from one
+    frame to the next, and static does not.
+    """
+    import numpy as np
+
+    luma = _luma(pixels, width, height)
+    if luma is None:
+        return end_of_tape.NORMAL
+    frame = np.frombuffer(pixels, dtype=np.uint8).reshape(height, width, 3)[: height - STRIP].astype(np.float32)
     red, green, blue = frame[..., 0], frame[..., 1], frame[..., 2]
-    luma = 16 + 0.257 * red + 0.504 * green + 0.098 * blue  # BT.601, video range.
     chroma_blue = 128 - 0.148 * red - 0.291 * green + 0.439 * blue
     chroma_red = 128 + 0.439 * red - 0.368 * green - 0.071 * blue
+    spread = float(luma.std())
+    roughness = 0.0
+    before = _luma(previous, width, height) if previous is not None and previous is not pixels else None
+    if spread > 0 and before is not None and float(before.std()) > 0:
+        carried_over = float(np.corrcoef(luma.ravel(), before.ravel())[0, 1])
+        if carried_over < SNOW_CARRY_OVER:
+            across = float(np.abs(np.diff(luma, axis=1)).mean())
+            down = float(np.abs(np.diff(luma, axis=0)).mean())
+            roughness = min(across, down) / spread
     return end_of_tape.classify_picture(
         float(luma.mean()),
         float(chroma_blue.mean()),
         float(chroma_red.mean()),
-        float(luma.std()),
+        spread,
         max(float(chroma_blue.std()), float(chroma_red.std())),
+        roughness,
     )
 
 
@@ -57,6 +82,7 @@ class EndOfTapeControl(QWidget):
         self.monitor = None
         self.condition = end_of_tape.NORMAL
         self.frame_seen = False
+        self.judged = None
         self.latest = b""
         self.mode = QComboBox()
         for label, value in MODES:
@@ -71,7 +97,7 @@ class EndOfTapeControl(QWidget):
         self.after = QSpinBox()
         self.after.setRange(1, 30)
         self.after.setSuffix(" min blank")
-        self.after.setToolTip("How long the picture must stay blank, blue or lost before it counts")
+        self.after.setToolTip("How long the picture must stay blank, blue, static or lost before it counts")
         self.status = QLabel("")
         self.status.setWordWrap(True)
         self.status.setVisible(False)
@@ -114,6 +140,7 @@ class EndOfTapeControl(QWidget):
         self.monitor = end_of_tape.EndOfTapeMonitor(self.monitor_settings())
         self.condition = end_of_tape.NORMAL
         self.frame_seen = False
+        self.judged = None
         self.mode.setEnabled(False)
         self.after.setEnabled(False)
         self.show_status(None)
@@ -130,7 +157,8 @@ class EndOfTapeControl(QWidget):
             return
         if self.frame_seen:
             try:
-                self.condition = picture_condition(self.latest, *self.frame_size)
+                self.condition = picture_condition(self.latest, *self.frame_size, previous=self.judged)
+                self.judged = self.latest
             except Exception:  # noqa: BLE001 - monitoring must never disturb a recording.
                 log.exception("End-of-tape picture check failed")
                 self.condition = end_of_tape.NORMAL

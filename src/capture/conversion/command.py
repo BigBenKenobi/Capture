@@ -104,6 +104,19 @@ def probe_json(path: Path | str, tools: Tools | None = None) -> dict:
         raise ConversionError(f"{Path(path).name} could not be read: {error}") from error
 
 
+def _recovered_duration(path: Path, tools: Tools | None) -> float:
+    from ..recovery import recovered_copy  # Imported here: recovery is only needed for this rare case.
+
+    copy = recovered_copy(path.parent) if path.name == "master.mkv" else None
+    if copy is None:
+        return 0.0
+    try:
+        data = probe_json(copy, tools)
+    except ConversionError:
+        return 0.0
+    return _float(data.get("format", {}).get("duration"))  # Counted like the master's: the caller removes the start.
+
+
 def probe_source(path: Path | str, tools: Tools | None = None) -> SourceProbe:
     data = probe_json(path, tools)
     streams = data.get("streams", [])
@@ -114,7 +127,14 @@ def probe_source(path: Path | str, tools: Tools | None = None) -> SourceProbe:
     container = data.get("format", {})
     duration = _float(container.get("duration")) or _float(video.get("duration"))
     if duration <= 0:
-        raise ConversionError(f"{Path(path).name} has no finalised duration; it may be an interrupted recording.")
+        # An interrupted master has no length written in it. Once it has been recovered, the
+        # recovered copy (the same packets in a finished file) says how long it is.
+        duration = _recovered_duration(Path(path), tools)
+    if duration <= 0:
+        raise ConversionError(
+            f"{Path(path).name} is an interrupted recording that was never finished, so its length is not known. "
+            'Use "Recover interrupted recordings" on the Record tab first.'
+        )
     origin = _float(container.get("start_time"))
     if origin > 0 and "matroska" in container.get("format_name", ""):
         # Matroska's "duration" is the time of the last packet's end, counted from zero. A capture

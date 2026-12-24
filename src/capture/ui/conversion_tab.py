@@ -13,6 +13,7 @@ import json
 import logging
 import subprocess
 import tempfile
+import threading
 from dataclasses import dataclass, replace
 from pathlib import Path
 
@@ -354,6 +355,7 @@ class Picture(QLabel):
 
 class ConvertTab(QWidget):
     queue_changed = Signal()
+    background_done = Signal(str, int, object)  # task, its number, result (or the exception it raised)
 
     def __init__(self, settings_store, library_root, *, state_dir: Path | None = None, runner=None):
         super().__init__()
@@ -365,6 +367,13 @@ class ConvertTab(QWidget):
         self.presets = PresetStore(self.state_dir / "restoration-presets")
         self.worker = QueueWorker(self.jobs_queue, self.runner, on_change=lambda job: self.queue_changed.emit())
         self.queue_changed.connect(self.refresh_queue)
+        # FFmpeg calls for the preview, audio audition and level check run off the window's thread,
+        # so the window never freezes on a slow disk or a heavy restoration recipe.
+        self.background_tasks: dict[str, int] = {}
+        self._task_numbers: dict[str, int] = {}
+        self._task_handlers: dict[str, object] = {}
+        self._preview_again = False
+        self.background_done.connect(self._background_finished)
         self.source: Path | None = None
         self.source_name = ""
         self.probe: SourceProbe | None = None
@@ -506,7 +515,7 @@ class ConvertTab(QWidget):
         self.note = QLabel()
         self.note.setWordWrap(True)
         self.auto = QCheckBox("Convert automatically after each good recording")
-        self.auto.setChecked(self.store.value("auto_convert", "true") == "true")
+        self.auto.setChecked(self.store.value("auto_convert", "false") == "true")
         self.auto.toggled.connect(lambda on: self.store.setValue("auto_convert", "true" if on else "false"))
         add = QPushButton("Add to queue")
         add.setObjectName("primary")
@@ -789,33 +798,86 @@ class ConvertTab(QWidget):
         self.source_label.setToolTip(str(self.source))
         self.show_recipe(self.recipe)
 
-    def _frame(self, mode: str) -> QPixmap | None:
-        if not self.source or not self.probe:
-            return None
-        position = self.probe.duration * self.position.value() / 1000
+    def _in_background(self, task: str, work, done) -> None:
+        """Run ``work()`` on another thread and hand its result to ``done`` on the window's thread.
+
+        Only the newest call per ``task`` is delivered; an exception is delivered as the result.
+        """
+        number = self._task_numbers[task] = self._task_numbers.get(task, 0) + 1
+        self._task_handlers[task] = done
+        self.background_tasks[task] = number
+
+        def run():
+            try:
+                result = work()
+            except Exception as error:  # noqa: BLE001 - delivered to the handler, which reports it
+                result = error
+            try:
+                self.background_done.emit(task, number, result)
+            except RuntimeError:
+                pass  # The window was closed while FFmpeg ran.
+
+        threading.Thread(target=run, daemon=True, name=f"convert-{task}").start()
+
+    def _background_finished(self, task: str, number: int, result) -> None:
+        if self._task_numbers.get(task) != number:
+            return  # A newer request replaced this one.
+        self.background_tasks.pop(task, None)
+        handler = self._task_handlers.pop(task, None)
+        if handler is not None:
+            handler(result)
+
+    def _frame_data(self, recipe: Recipe, source: Path, probe, position: float, mode: str):
+        """One preview picture as (bytes, width, height), or None. Safe on any thread."""
         try:
             command, width, height = preview.picture_command(
-                self.recipe, self.source, self.probe, position, mode=mode, tools=self.runner.tools
+                recipe, source, probe, position, mode=mode, tools=self.runner.tools
             )
             data = subprocess.run(command, capture_output=True, timeout=30, check=True).stdout
         except (subprocess.SubprocessError, OSError, ValueError):
             return None
         frame = preview.last_frame(data, width, height)
+        return None if frame is None else (frame, width, height)
+
+    @staticmethod
+    def _pixmap(frame) -> QPixmap | None:
         if frame is None:
             return None
-        return QPixmap.fromImage(QImage(frame, width, height, width * 3, QImage.Format.Format_RGB888).copy())
+        data, width, height = frame
+        return QPixmap.fromImage(QImage(data, width, height, width * 3, QImage.Format.Format_RGB888).copy())
 
     def render_preview(self) -> None:
         if not self.source or not self.probe:
             return
-        usable = not self.recipe.problems()
-        if PREVIEW_MODES[self.preview_mode.currentText()] == "split":
-            self.before.hide()
-            self.after.show_picture(self._frame("split") if usable else None)
-        else:
-            self.before.show()
-            self.before.show_picture(self._frame("before"))
-            self.after.show_picture(self._frame("after") if usable else None)
+        if "preview" in self.background_tasks:
+            self._preview_again = True  # One FFmpeg at a time; the newest settings are drawn next.
+            return
+        recipe, source, probe = self.recipe, self.source, self.probe
+        usable = not recipe.problems()
+        split = PREVIEW_MODES[self.preview_mode.currentText()] == "split"
+        position = probe.duration * self.position.value() / 1000
+        self.before.setVisible(not split)
+
+        def work():
+            if split:
+                return {"after": self._frame_data(recipe, source, probe, position, "split") if usable else None}
+            return {
+                "before": self._frame_data(recipe, source, probe, position, "before"),
+                "after": self._frame_data(recipe, source, probe, position, "after") if usable else None,
+            }
+
+        def done(frames):
+            if self._preview_again:
+                self._preview_again = False
+                self.render_preview()  # The settings moved on while this one was drawn.
+                return
+            if isinstance(frames, Exception) or source != self.source:
+                return
+            if "before" in frames:
+                self.before.show_picture(self._pixmap(frames["before"]))
+            self.after.show_picture(self._pixmap(frames["after"]))
+
+        self._in_background("preview", work, done)
 
     def play_audio(self, processed: bool) -> None:
         if not self.source or not self.probe:
@@ -829,28 +891,46 @@ class ConvertTab(QWidget):
         command = preview.audio_command(
             self.recipe, self.source, position, 10.0, processed=processed, tools=self.runner.tools
         )
-        try:
-            data = subprocess.run(command, capture_output=True, timeout=60, check=True).stdout
-        except (subprocess.SubprocessError, OSError):
-            self.audio_note.setText("That section of audio could not be read.")
-            return
-        clip = Path(tempfile.gettempdir()) / f"capture-audio-preview-{'processed' if processed else 'original'}.wav"
-        clip.write_bytes(data)
-        self.sound = QSoundEffect(self)
-        self.sound.setSource(QUrl.fromLocalFile(str(clip)))
-        self.sound.play()
-        self.audio_note.setText("Playing 10 seconds, " + ("processed." if processed else "original."))
+        self.audio_note.setText("Preparing 10 seconds of audio…")
+
+        def work():
+            return subprocess.run(command, capture_output=True, timeout=60, check=True).stdout
+
+        def done(data):
+            if isinstance(data, Exception):
+                self.audio_note.setText("That section of audio could not be read.")
+                return
+            name = f"capture-audio-preview-{'processed' if processed else 'original'}.wav"
+            clip = Path(tempfile.gettempdir()) / name
+            try:
+                clip.write_bytes(data)
+            except OSError:
+                self.audio_note.setText("The audio clip could not be saved to play it.")
+                return
+            self.sound = QSoundEffect(self)
+            self.sound.setSource(QUrl.fromLocalFile(str(clip)))
+            self.sound.play()
+            self.audio_note.setText("Playing 10 seconds, " + ("processed." if processed else "original."))
+
+        self._in_background("audio", work, done)
 
     def check_clipping(self) -> None:
         if not self.source or not self.probe:
             return
+        source, ffmpeg = self.source, self.runner.tools.ffmpeg
         position = max(0.0, self.probe.duration * self.position.value() / 1000 - 30)
-        try:
-            levels = measure_levels(self.source, self.runner.tools.ffmpeg, start=position, duration=60.0, timeout=120)
-        except (RuntimeError, subprocess.SubprocessError, OSError) as error:
-            self.audio_note.setText(str(error))
-            return
-        self.audio_note.setText(clipping_report(levels) + " (one minute around the preview position)")
+        self.audio_note.setText("Measuring one minute of audio…")
+
+        def done(levels):
+            if isinstance(levels, Exception):
+                expected = isinstance(levels, (RuntimeError, subprocess.SubprocessError, OSError))
+                self.audio_note.setText(str(levels) if expected else "The audio levels could not be measured.")
+                return
+            self.audio_note.setText(clipping_report(levels) + " (one minute around the preview position)")
+
+        self._in_background(
+            "levels", lambda: measure_levels(source, ffmpeg, start=position, duration=60.0, timeout=120), done
+        )
 
     # ------------------------------------------------------------ queue
     @property

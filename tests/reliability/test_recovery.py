@@ -226,6 +226,39 @@ class Recover(unittest.TestCase):
                 ("interrupted", "recovered", False, 1),
             )
 
+    def test_a_recovered_recording_can_be_converted_and_has_a_copy_to_play(self):
+        from capture.conversion.command import ConversionError, probe_source
+        from capture.recovery import recovered_copy
+
+        with tempfile.TemporaryDirectory() as folder:
+            session = copy(CRASHED, Path(folder) / "s")
+            self.assertIsNone(recovered_copy(session))
+            try:
+                before = probe_source(session / "master.mkv").duration
+            except ConversionError as error:  # Older FFmpeg reports no length at all for an unfinished file.
+                self.assertIn("Recover interrupted recordings", str(error))
+                before = None
+            result = recover_session(session)
+            self.assertEqual(recovered_copy(session), session / result["recovered_file"])
+            after = probe_source(session / "master.mkv").duration
+            self.assertGreater(after, 0.3)
+            if before is None:
+                self.assertAlmostEqual(after, result["survived_seconds"], delta=0.5)
+            (session / result["recovered_file"]).unlink()
+            self.assertIsNone(recovered_copy(session))
+
+    def test_recovery_is_refused_before_writing_when_the_disk_is_too_full(self):
+        from unittest import mock
+
+        with tempfile.TemporaryDirectory() as folder:
+            session = copy(CRASHED, Path(folder) / "s")
+            usage = mock.Mock(free=10 * 1024 * 1024)
+            with mock.patch("capture.recovery.salvage.shutil.disk_usage", return_value=usage):
+                with self.assertRaises(RecoveryRefused) as refused:
+                    recover_session(session)
+            self.assertIn("Not enough free space", str(refused.exception))
+            self.assertFalse((session / "recovery").exists(), "nothing was written")
+
     def test_survived_duration_is_close_to_the_moment_of_the_crash(self):
         # Evidence for the segmented-recording evaluation: flushed 100 ms clusters already
         # keep everything up to a fraction of a second before a hard kill.

@@ -201,6 +201,8 @@ class QueueTab(QWidget):
         layout.addWidget(self.status)
 
         record.recorded.connect(self.recording_finished)
+        if hasattr(record, "saved"):  # The queue moves on when the file is finished, not when its check ends.
+            record.saved.connect(self.recording_saved)
         bridge = getattr(record, "bridge", None)
         if bridge is not None:
             bridge.phase.connect(self.phase_changed)
@@ -397,7 +399,23 @@ class QueueTab(QWidget):
         self.batch.mark_started(item, output)
         self.refresh()
 
+    def recording_saved(self, folder: str) -> None:
+        """The recording's file is finished and its check has yet to end: the next tape can be set up now."""
+        self._finish(folder, None)
+
     def recording_finished(self, folder: str, passed: bool) -> None:
+        """The check of a recording ended (or it never produced a file to check)."""
+        batch = self.batch
+        if batch is None:
+            return
+        item = next((i for i in batch.items if i.folder == str(folder)), None)
+        if item is not None and item.state == "recorded":  # Already moved on at the save: only the check is new.
+            batch.set_step(item, "verification", "done" if passed else "failed")
+            self.refresh()
+            return
+        self._finish(folder, passed)
+
+    def _finish(self, folder: str, passed: bool | None) -> None:
         batch = self.batch
         if batch is None:
             return
@@ -406,16 +424,31 @@ class QueueTab(QWidget):
             return
         session = load_session(folder)
         seconds = session.report.get("capture_seconds") if isinstance(session.report, dict) else None
-        if session.state.recording in (RecordingState.INTERRUPTED, RecordingState.RECOVERED):
+        try:
+            started = (Path(folder) / "master.mkv").stat().st_size > 0
+        except OSError:
+            started = False
+        if not started:
+            batch.mark_interrupted(item, "the recording did not start")
+        elif session.state.recording in (RecordingState.INTERRUPTED, RecordingState.RECOVERED):
             batch.mark_interrupted(item, "the recording did not finish normally")
         else:
             early = session.state.recording is RecordingState.STOPPED_EARLY
             batch.mark_recorded(item, seconds if isinstance(seconds, (int, float)) else None, early, folder)
-            batch.set_step(item, "verification", "done" if passed else "failed")
-        self.write_details(item, Path(folder))
+            if passed is None:
+                checks = getattr(self.record, "checks", None)
+                checking = checks is not None and any(Path(path) == Path(folder) for path in checks.unfinished())
+                if checking:
+                    batch.set_step(item, "verification", "running")
+            else:
+                batch.set_step(item, "verification", "done" if passed else "failed")
+        if started:
+            self.write_details(item, Path(folder))
         self.current = None
         self.refresh()
-        if self.auto.isChecked() and batch.queued():
+        if not started:
+            self.say(f"“{item.name}” did not start recording. The Record tab says why.", error=True)
+        elif self.auto.isChecked() and batch.queued():
             self.record.tape.clear()
             self.use(batch.queued()[0])
         elif not batch.queued():

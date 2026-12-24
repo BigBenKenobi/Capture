@@ -53,6 +53,22 @@ def recovery_attempts(session):
     return [attempt for attempt in value["attempts"] if isinstance(attempt, dict)]
 
 
+def recovered_copy(session):
+    """The newest recovered copy of an interrupted master that is still on disk, or ``None``.
+
+    The copy holds the same picture and sound packets as the unfinished master, in a file
+    that players and tools can open and seek in.
+    """
+    session = Path(session)
+    for attempt in reversed(recovery_attempts(session)):
+        name = attempt.get("recovered_file")
+        if attempt.get("outcome") == "recovered" and isinstance(name, str):
+            path = session / name
+            if path.is_file() and path.stat().st_size > 0:
+                return path
+    return None
+
+
 def inspect_session(path, now=None):
     path = Path(path)
     now = time.time() if now is None else now

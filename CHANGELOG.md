@@ -27,6 +27,40 @@ Work for v0.3 and later goes here.
 
 ### Fixed
 
+- The window fits a small laptop screen. It could not be made smaller than about 1300 by 800,
+  which put buttons off a 1366 by 768 screen. Each tab now scrolls when the window is smaller
+  than it needs, the window can shrink to 900 by 560, and it opens at a size the screen has.
+- The Convert tab no longer freezes the window while FFmpeg draws a preview, prepares an
+  audio audition or measures levels. These run in the background; a preview asked for while
+  one is being drawn is drawn next, never two at once.
+- Smaller fixes: "Convert automatically after each good recording" starts unticked, as the
+  guide says; the Record tab no longer shows a bare "Device" label with the test signal; "Save
+  details" in the Library stays in view below the form; the Edit tab asks before starting an
+  export while a tape is recording; folder names and error text are shown literally in
+  result messages.
+- End-of-tape detection now recognises static (snow), which many players show after the
+  last recording instead of a blue or black screen. Static is only named when the picture
+  has no structure and nothing carries over from one second to the next, so a noisy or
+  black-and-white picture does not count. Measured on generated static, not yet on a player.
+- A drive formatted as FAT32 cannot hold a file over 4 GB. Recording to one is now refused
+  before it starts (unless a stop timer keeps the file under the limit), and a backup to one
+  is refused before anything is copied, each with a plain explanation. Before, the recording
+  was cut off at about 20 minutes as "disk full" and the backup failed part-way.
+- The space check before a recording uses the reserve chosen in Settings, like the watch
+  during the recording, instead of the built-in default.
+- A recovered recording can now be used. Convert accepts an interrupted master once it has
+  been recovered (it used to refuse it for having no length), and "Play master" in the
+  Library opens the recovered copy, which players can seek in. Recovery first checks that
+  the disk has room for the copy and refuses, before writing anything, when it has not.
+- The Library has "Removed recordings…": put a removed recording back, or delete it for good
+  after typing its name. Until now the trash could only be emptied by hand in a file manager.
+  A recording removed on purpose is no longer reported as "No longer on disk".
+- The Queue tab and the "recording finished" notification no longer wait for the background
+  check, which can run long after a three hour tape stops. The queue marks the tape recorded
+  and sets up the next one when the file is saved; the notification is sent then, and the
+  check's result follows as its own notification. A recording that never started is marked
+  in the queue and announced as a problem. The notification's reason now always comes from
+  the recording it is about. The automatic viewing copy still waits for a passed check.
 - Closing a laptop's lid during a recording no longer puts the computer to sleep. The sleep
   block did not cover the lid; Capture now also holds the lid lock, and says so at the start
   of a recording when the system refuses it. Not yet tried on a laptop.
