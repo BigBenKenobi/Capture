@@ -34,6 +34,7 @@ class Event(enum.Enum):
     BACKUP_FAILED = "backup_failed"
     LOW_DISK_SPACE = "low_disk_space"
     SIGNAL_LOSS = "signal_loss"
+    RECHECK_DUE = "recheck_due"
 
 
 CRITICAL = frozenset(
@@ -93,6 +94,11 @@ _WORDING: dict[Event, tuple[str, str, str]] = {
         "Video signal lost",
         "No picture is arriving for {tape}. Recording continues; check the player and the cables.",
         "No picture is arriving. Recording continues; check the player and the cables.",
+    ),
+    Event.RECHECK_DUE: (
+        "Time to check stored recordings",
+        "{tape} has not been checked for a while. Open the Library to check it again.",
+        "Some recordings have not been checked for a while. Open the Library to check them again.",
     ),
 }
 

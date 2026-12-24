@@ -48,6 +48,10 @@ stored file changed since then?**
 
 In the **Library**, select a recording and press **Check files** to re-read it against its
 checksums. Do this now and then for recordings you keep for years; drives fail quietly.
+Capture reminds you: once a recording has gone 180 days without a check, the Library shows
+a reminder with a **Check them now** button. The number of days is in **Settings > Checking
+recordings**; 0 turns the reminder off. A recording whose last check failed is not part of
+the reminder, because it is already shown as failed.
 From a terminal:
 
 ```

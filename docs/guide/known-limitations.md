@@ -56,8 +56,8 @@ of the repository:
 
 ## Features not finished
 
-- **No reminder to re-check stored recordings yet.** Use **Check files** in the Library from
-  time to time. Archival checksums are always written; there is no setting to turn them off.
+- **The re-check reminder only works while Capture is open.** Nothing runs in the background
+  when the app is closed, so open Capture now and then for recordings you keep for years.
 - **No live audio monitoring** through the computer's speakers while recording. Watch the
   sound meters instead.
 - **Screen readers.** Controls are named for screen readers and everything can be reached

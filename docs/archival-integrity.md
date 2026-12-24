@@ -89,8 +89,12 @@ After a backup or a backup check, the command line stores the archive state in
 `verification_failed`. `backed_up` (copied but unverified) is never produced,
 because every copy is verified as it is written.
 
-`verification_due(session, days)` and `verify --older-than DAYS` support
-periodic checks; `verify --backup` re-reads a backup against the original's
+`capture.archive.reminder.due_sessions(sessions, days)` lists the recordings whose own files
+last passed a check more than `days` ago (counted from when the checksums were made if never
+checked since). The Library's reminder row (`capture.ui.recheck_reminder`) shows them and
+checks them all through `ArchiveActions.start_check_many`; the setting is
+`verification.recheck_days`. `verification_due(session, days)` and `verify --older-than DAYS`
+support periodic checks from a terminal; `verify --backup` re-reads a backup against the original's
 manifest without trusting the manifest stored on the backup.
 
 ## Provenance: `capture.provenance`

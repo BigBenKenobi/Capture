@@ -46,6 +46,7 @@ NOTIFICATION_EVENTS = {
     "backup_failed": "Tell me when a backup fails",
     "low_disk_space": "Tell me when disk space is low",
     "signal_loss": "Tell me when the video signal is lost",
+    "recheck_due": "Tell me when stored recordings are due to be checked again",
 }
 
 VIDEO_STANDARDS = ("PAL",)  # the only standard verified on hardware; see the plan, 5.8
@@ -240,6 +241,19 @@ def _settings() -> list[Setting]:
             "Check a recording when it finishes",
             "automatic checks straight away in the background, ask offers the choice each time, postpone "
             "leaves the recording marked as not yet checked until you start the check from the Diagnostics menu.",
+        ),
+        _whole(
+            "verification.recheck_days",
+            180,
+            0,
+            3650,
+            "Remind me to check stored recordings again",
+            "The Library reminds you when a recording's files have not been re-read against their checksums "
+            "for this long. Drives fail quietly, so 180 days is a sensible gap. 0 turns the reminder off.",
+            unit="days",
+        ),
+        _private(
+            "verification.recheck_reminded_at", None, _optional(_text), "Last desktop reminder to re-check recordings"
         ),
         # 6.1 notifications (the shape capture.notifications.NotificationSettings reads)
         _switch("notifications.desktop", True, "Show desktop notifications"),
