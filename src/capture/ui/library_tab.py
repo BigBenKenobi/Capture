@@ -528,7 +528,8 @@ class LibraryTab(QWidget):
         total = sum(f.stat().st_size for e in entries for f in e.rglob("*") if f.is_file() and not f.is_symlink())
         picked = self.choose(
             "Removed recordings",
-            f"{len(entries)} removed recording{'s' if len(entries) != 1 else ''} using {human_bytes(total)}. Choose one:",
+            f"{len(entries)} removed recording{'s' if len(entries) != 1 else ''} using {human_bytes(total)}. "
+            "Choose one:",
             list(labels),
         )
         if picked not in labels:
