@@ -19,6 +19,12 @@ Work for v0.3 and later goes here.
 
 ### Fixed
 
+- The live view stuttered before and during a recording, although the recording itself was
+  complete. It showed every second frame, chosen by a filter that rounds the capture device's
+  slightly uneven timestamps, so the picture moved one, two or three frames at a time. It now
+  shows every frame of the tape (25 a second) in step with the device, draws each as soon as it
+  arrives, and skips a picture rather than falling behind when the screen is busy. The recording
+  path is unchanged. Seen on the first real VHS tape.
 - Viewing copies of a recording whose first frame arrived more than a quarter of a second late
   were made correctly and then discarded, because the expected length included that delay. Seen
   on the first real VHS tape.

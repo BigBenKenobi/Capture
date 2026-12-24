@@ -39,7 +39,7 @@ FFmpeg reads the input once and splits the video into two outputs.
 | Output | What gets written |
 | --- | --- |
 | Lossless master | Full 720×576, 25 fps interlaced PAL video at 4:3. FFV1 level 3 with slice CRC preserves the 4:2:2 picture, and stereo PCM preserves the 48 kHz sound. |
-| Live viewer | The top-field-first signal is deinterlaced with YADIF before reducing it to a 320×240, 12.5 fps RGB picture. A two-packet FIFO drops preview frames when the viewer falls behind. The PySide6 window reads complete frames from this output. |
+| Live viewer | The top-field-first signal is deinterlaced with YADIF and scaled to a 320×240 RGB picture, one for every frame of the tape (25 fps). A two-packet FIFO drops preview frames when the viewer falls behind. The PySide6 window reads complete frames from this output. |
 
 The test generates the same eight seconds twice, once with the preview off and once with it on. To pass:
 

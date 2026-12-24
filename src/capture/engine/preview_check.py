@@ -15,7 +15,7 @@ import time
 SECONDS = 8
 WIDTH, HEIGHT = 320, 240
 RGB_BYTES = WIDTH * HEIGHT * 3
-PREVIEW_RATE = Fraction(25, 2)
+PREVIEW_RATE = Fraction(25)  # Every source frame: the picture moves as evenly as the tape.
 STALL_START, STALL_END = 2, 5
 PROGRESS_TOLERANCE = 0.5
 RECOVERY_SECONDS = 1.5
@@ -89,8 +89,11 @@ def check_capabilities(hardware=False, analysis=False):
 
 
 def preview_filter(parity="tff", tag_bits=TAG_BITS, tag_expression="n"):
-    # Deinterlace the known top-field-first signal before dropping frames or scaling.
-    filters = [f"yadif=mode=send_frame:parity={parity}:deint=all", "fps=25/2",
+    # Deinterlace the known top-field-first signal before scaling. Every source frame is
+    # shown once. Do NOT resample with the fps filter: capture devices stamp frames with a
+    # millisecond or so of jitter, and fps then rounds neighbouring frames into the same
+    # output slot, so the picture advances by one, two or three frames at random (stutter).
+    filters = [f"yadif=mode=send_frame:parity={parity}:deint=all",
                f"scale={WIDTH}:{HEIGHT}", "setsar=1", "format=rgb24"]
     # Carry the source sequence IN each packet, so FIFO drops also drop its tag.
     # The small black/white strip uses no font or separate (possibly buffered) side channel.
