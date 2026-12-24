@@ -9,6 +9,7 @@ import math
 import os
 from pathlib import Path
 import re
+import select
 import shutil
 import signal
 import subprocess
@@ -31,6 +32,7 @@ MAX_RELATIVE_CLOCK_PPM = 100  # Audio/video span difference allowed on long tape
 MAX_AUDIO_TRACKING_SECONDS = 0.02  # Restamped master audio versus device stamps, either end.
 METER_PIPE = "pipe:METER"  # Replaced by record() with the meter pipe's real descriptor.
 METER_RATE = 8000
+PREVIEW_FRAME_MS = float(1000 / preview.PREVIEW_RATE)
 AUDIO_RESTAMP = ("'st(1,if(eq(N,0),PTS,ld(0)+max((PTS-ld(0))/256,-S/SR/TB/2)));"
                  "st(0,ld(1)+S/SR/TB);ld(1)'")
 
@@ -121,7 +123,7 @@ def capture_command(args, origin):
                     "-thread_queue_size", "128", "-f", "alsa", "-sample_rate", "48000",
                     "-ch_layout", "stereo", "-i", args.audio]
         audio = "1:a"
-    # fps may round the first absolute PTS down by less than one preview frame.
+    # Milliseconds since the session origin; a frame stamped just before it reads as 0.
     tag = f"max(0,floor((t-{origin:.6f})*1000+0.5))"
     # ALSA stamps each period with the wall clock, which jitters by several ms and can
     # step backwards. Advance each stamp from the previous frame's end by its sample count,
@@ -408,8 +410,8 @@ def record(args, origin, command, ui=None, stop=None):
                                 raise RuntimeError("Preview source timestamps did not increase.")
                             if tag / 1000 > time.time() - origin + 0.08:
                                 raise RuntimeError(f"Preview timestamp {tag / 1000:.3f}s runs ahead of the capture clock.")
-                            if stall and last_tag is not None and tag - last_tag > 120:
-                                stall["skipped_frames"] += round((tag - last_tag) / 80) - 1
+                            if stall and last_tag is not None and tag - last_tag > PREVIEW_FRAME_MS * 1.5:
+                                stall["skipped_frames"] += round((tag - last_tag) / PREVIEW_FRAME_MS) - 1
                             last_tag = tag
                             report["received_preview_frames"] += 1
                             if stall and stall["resumed"] is not None and not stall["recovered"]:
@@ -448,7 +450,13 @@ def record(args, origin, command, ui=None, stop=None):
                                "on_disk": {track: float(value[0]) for track, value in latest.items()}})
                 if process.poll() is not None and eof:
                     break
-                time.sleep(0.01)
+                if holding or eof:
+                    time.sleep(0.01)
+                else:
+                    # Wake as soon as a preview frame or meter audio arrives, so pictures are
+                    # shown when they are made instead of at the next 10 ms poll.
+                    waiting = [process.stdout.fileno()] + ([meter_read] if meter_read is not None else [])
+                    select.select(waiting, [], [], 0.01)
             if buffer:
                 report["errors"].append("Preview ended with an incomplete RGB frame.")
             if not stop.reason:

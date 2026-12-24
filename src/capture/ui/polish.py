@@ -7,8 +7,8 @@ one module so the window itself needs a single call, ``polish.apply(window)``.
 
 from __future__ import annotations
 
-from PySide6.QtCore import Qt, QTimer, QUrl
-from PySide6.QtGui import QDesktopServices, QKeySequence, QPainter, QPixmap, QShortcut
+from PySide6.QtCore import QRect, Qt, QTimer, QUrl
+from PySide6.QtGui import QDesktopServices, QKeySequence, QPainter, QShortcut
 from PySide6.QtWidgets import QDialog, QDialogButtonBox, QLabel, QTabWidget, QVBoxLayout, QWidget
 
 from .. import __version__
@@ -108,8 +108,8 @@ class AboutDialog(QDialog):
 class FullScreenPreview(QWidget):
     """Mirrors the Record tab's preview picture on the whole screen.
 
-    It only repaints the picture the preview already has, a few times a second, so it adds
-    nothing to the capture path. Esc, F11, a double click or closing it returns.
+    It only repaints the picture the preview already has, when that picture changes, so it
+    adds nothing to the capture path. Esc, F11, a double click or closing it returns.
     """
 
     def __init__(self, view) -> None:
@@ -120,7 +120,12 @@ class FullScreenPreview(QWidget):
         self.setCursor(Qt.CursorShape.BlankCursor)
         self.timer = QTimer(self)
         self.timer.timeout.connect(self.update)
-        self.timer.start(80)
+        changed = getattr(view, "changed", None)
+        if changed is not None:
+            # Repaint with each new picture. Polling on a timer of its own drifts against
+            # the preview and now and then shows a picture twice or skips one.
+            changed.connect(self.update)
+        self.timer.start(40 if changed is None else 500)
 
     def paintEvent(self, event) -> None:  # noqa: N802 (Qt naming)
         painter = QPainter(self)
@@ -130,18 +135,14 @@ class FullScreenPreview(QWidget):
             painter.setPen(Qt.GlobalColor.gray)
             painter.drawText(self.rect(), Qt.AlignmentFlag.AlignCenter, "No picture\n\nPress Esc to return")
             return
-        picture = image.copy(0, 0, image.width(), image.height() - 8)  # hide the preview's timing strip
         width = min(self.width(), int(self.height() * 4 / 3))
         height = int(width * 3 / 4)
-        ratio = self.devicePixelRatioF()
-        pixmap = QPixmap.fromImage(picture).scaled(
-            int(width * ratio),
-            int(height * ratio),
-            Qt.AspectRatioMode.IgnoreAspectRatio,
-            Qt.TransformationMode.SmoothTransformation,
+        painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
+        painter.drawImage(
+            QRect((self.width() - width) // 2, (self.height() - height) // 2, width, height),
+            image,
+            QRect(0, 0, image.width(), image.height() - 8),  # hide the preview's timing strip
         )
-        pixmap.setDevicePixelRatio(ratio)
-        painter.drawPixmap((self.width() - width) // 2, (self.height() - height) // 2, pixmap)
 
     def keyPressEvent(self, event) -> None:  # noqa: N802
         if event.key() in (Qt.Key.Key_Escape, Qt.Key.Key_F11):
