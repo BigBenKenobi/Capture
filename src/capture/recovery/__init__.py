@@ -3,7 +3,14 @@
 from .marker import MARKER_NAME, RecordingMarker, marker_status
 from .matroska import container_state
 from .salvage import RecoveryRefused, recover_session
-from .scan import Finding, inspect_session, interrupted_sessions, recovery_attempts, scan_library
+from .scan import (
+    Finding,
+    inspect_session,
+    interrupted_sessions,
+    recovered_copy,
+    recovery_attempts,
+    scan_library,
+)
 
 __all__ = [
     "MARKER_NAME",
@@ -15,6 +22,7 @@ __all__ = [
     "Finding",
     "inspect_session",
     "interrupted_sessions",
+    "recovered_copy",
     "recovery_attempts",
     "scan_library",
 ]

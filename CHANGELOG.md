@@ -27,6 +27,13 @@ Work for v0.3 and later goes here.
 
 ### Fixed
 
+- A recovered recording can now be used. Convert accepts an interrupted master once it has
+  been recovered (it used to refuse it for having no length), and "Play master" in the
+  Library opens the recovered copy, which players can seek in. Recovery first checks that
+  the disk has room for the copy and refuses, before writing anything, when it has not.
+- The Library has "Removed recordings…": put a removed recording back, or delete it for good
+  after typing its name. Until now the trash could only be emptied by hand in a file manager.
+  A recording removed on purpose is no longer reported as "No longer on disk".
 - The Queue tab and the "recording finished" notification no longer wait for the background
   check, which can run long after a three hour tape stops. The queue marks the tape recorded
   and sets up the next one when the file is saved; the notification is sent then, and the

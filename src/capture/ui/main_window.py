@@ -1093,7 +1093,8 @@ class RecordTab(QWidget):
                          "no_audit_evidence": "could not be compared with the capture",
                          "mismatch": "differs from what was captured"}.get(result.get("content_check"), "not checked")
                 lines.append(f"<b>{name}</b>: {clock(result.get('survived_seconds', 0))} recovered into "
-                             f"{result.get('recovered_file')}; it {check}. The recording is incomplete.")
+                             f"{result.get('recovered_file')}; it {check}. The recording is incomplete. "
+                             "It can now be played from the Library and converted.")
             else:
                 lines.append(f"<b>{name}</b>: could not be recovered. " + " ".join(result.get("problems", [])[:2]))
             log.info("Recovery of %s: %s", session, result.get("outcome"))
