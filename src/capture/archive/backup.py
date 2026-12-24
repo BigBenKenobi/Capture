@@ -19,6 +19,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
 
+from ..reliability.disk import FILE_LIMIT_ADVICE, file_size_limit
 from . import history
 from ._io import Cancelled, FileChanged, fsync_directory, hash_file, utc_now
 from .manifest import MANIFEST_NAME, ManifestError, ManifestMissing, read_manifest, role_of
@@ -110,6 +111,13 @@ def _session_files(source, include_reproducible):
     return sorted(files)
 
 
+def _too_large(name, size):
+    return (
+        f"{name} is {size / 1e9:.1f} GB, and the backup drive is formatted as FAT32, which cannot hold a file "
+        f"larger than 4 GB. Nothing was copied. {FILE_LIMIT_ADVICE}"
+    )
+
+
 def plan_backup(session, backup_root, include_reproducible=False, reserve=RESERVE_BYTES):
     """Work out what a backup would copy and whether it fits, without writing anything."""
     source, root = Path(session).resolve(), Path(backup_root)
@@ -139,11 +147,14 @@ def plan_backup(session, backup_root, include_reproducible=False, reserve=RESERV
     listed = sorted(manifest, key=lambda name: (role_of(name) != "master", name))
     others = [name for name in present if name not in manifest and name not in (MANIFEST_NAME, _HISTORY)]
     to_copy = 0
+    largest = file_size_limit(root)
     for name in listed + others:
         try:
             size = (source / name).stat().st_size
         except OSError:
             continue  # Reported as missing when the copy reaches it.
+        if largest and size > largest:
+            raise BackupError(_too_large(name, size))
         target = destination / name
         if not target.is_file() or target.stat().st_size != size:
             to_copy += size
@@ -306,6 +317,13 @@ def backup_session(
         if error.errno in (errno.ENOSPC, errno.EDQUOT):
             wrapped = InsufficientSpace(destination, plan.bytes_required, shutil.disk_usage(destination).free)
             fail(wrapped, "insufficient-space")
+            raise wrapped from error
+        if error.errno == errno.EFBIG:
+            wrapped = BackupError(
+                "The backup drive cannot hold a file this large (FAT32 stops at 4 GB). The unfinished copy was "
+                f"removed and the earlier backup, if any, is unchanged. {FILE_LIMIT_ADVICE}"
+            )
+            fail(wrapped, "file-too-large")
             raise wrapped from error
         fail(error, "storage-error")
         raise BackupError(f"Backup storage failed: {error}") from error

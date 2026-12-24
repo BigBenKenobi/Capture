@@ -47,7 +47,7 @@ On the Record tab, **End of tape** has two modes:
 
 | Mode | Behaviour |
 |---|---|
-| **Monitor only** (default) | Tells you when the picture has been blank, blue or lost for a long time. Never stops the recording |
+| **Monitor only** (default) | Tells you when the picture has been blank, blue, static (snow) or lost for a long time. Never stops the recording |
 | **Stop automatically** | After a sustained blank (two minutes by default), counts down for a minute, then stops, unless you press **Keep recording** or the picture comes back |
 
 A blank stretch is not assumed to be the end of the tape; home recordings often have gaps

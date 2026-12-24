@@ -22,6 +22,11 @@ ESTIMATE_MARGIN = 1.25
 
 OK, WARNING, CRITICAL, STOP = "ok", "warning", "critical", "stop"
 STORAGE_OK, STORAGE_MISSING, STORAGE_READ_ONLY = "ok", "missing", "read_only"
+STORAGE_FILE_LIMIT = "file_limit"  # The drive's format cannot hold a file as large as this recording.
+
+# Formats that cannot hold a file of 4 GB or more (FAT32 and older), as Linux names them.
+FILE_LIMITS = {"vfat": 2**32 - 1, "msdos": 2**32 - 1, "fat": 2**32 - 1}
+FILE_LIMIT_ADVICE = "Use a drive formatted as exFAT, NTFS or ext4 (or reformat this one, which erases it)."
 
 
 @dataclass(frozen=True)
@@ -80,6 +85,33 @@ def storage_state(path):
     return STORAGE_OK
 
 
+def filesystem_type(path, mountinfo="/proc/self/mountinfo"):
+    """The format of the drive holding ``path`` as Linux names it (``ext4``, ``vfat``...), or None."""
+    try:
+        target = Path(path).resolve()
+        lines = Path(mountinfo).read_text(encoding="utf-8", errors="replace").splitlines()
+    except OSError:
+        return None
+    best, kind = -1, None
+    for line in lines:
+        before, _, after = line.partition(" - ")
+        fields, rest = before.split(), after.split()
+        if len(fields) < 5 or not rest:
+            continue
+        mount = Path(fields[4].replace("\\040", " ").replace("\\011", "\t").replace("\\134", "\\"))
+        if (mount == target or mount in target.parents) and len(mount.parts) >= best:
+            best, kind = len(mount.parts), rest[0]  # A later line for the same place is mounted over the earlier.
+    return kind
+
+
+def file_size_limit(path, mountinfo="/proc/self/mountinfo"):
+    """The largest file the drive holding ``path`` can store, or None when there is no small limit."""
+    kind = filesystem_type(path, mountinfo)
+    if kind == "fuseblk":
+        return None  # NTFS or exFAT through FUSE; neither has the 4 GB limit.
+    return FILE_LIMITS.get(kind or "")
+
+
 def _existing(path):
     path = Path(path)
     while not path.exists() and path != path.parent:
@@ -87,9 +119,25 @@ def _existing(path):
     return path
 
 
-def preflight(folder, seconds=None, policy=DEFAULT_POLICY, usage=shutil.disk_usage, state=storage_state):
+def preflight(
+    folder, seconds=None, policy=DEFAULT_POLICY, usage=shutil.disk_usage, state=storage_state, limit=file_size_limit
+):
     """Check before recording starts. ``seconds`` None means "until stopped"."""
     folder = _existing(folder)
+    largest = limit(folder)
+    if largest and (not seconds or estimate_bytes(seconds) > largest):
+        minutes = int(largest / (MASTER_BYTES_PER_SECOND * ESTIMATE_MARGIN) // 60)
+        return DiskStatus(
+            STOP,
+            STORAGE_FILE_LIMIT,
+            None,
+            None,
+            MASTER_BYTES_PER_SECOND,
+            None,
+            f"This drive is formatted as FAT32, which cannot hold a file larger than 4 GB. A recording reaches "
+            f"that after about {minutes} minutes and would be cut off there. {FILE_LIMIT_ADVICE} "
+            f"A recording with a stop timer of {minutes} minutes or less can still be made here.",
+        )
     storage = state(folder)
     if storage != STORAGE_OK:
         message = (

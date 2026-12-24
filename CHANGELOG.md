@@ -27,6 +27,16 @@ Work for v0.3 and later goes here.
 
 ### Fixed
 
+- End-of-tape detection now recognises static (snow), which many players show after the
+  last recording instead of a blue or black screen. Static is only named when the picture
+  has no structure and nothing carries over from one second to the next, so a noisy or
+  black-and-white picture does not count. Measured on generated static, not yet on a player.
+- A drive formatted as FAT32 cannot hold a file over 4 GB. Recording to one is now refused
+  before it starts (unless a stop timer keeps the file under the limit), and a backup to one
+  is refused before anything is copied, each with a plain explanation. Before, the recording
+  was cut off at about 20 minutes as "disk full" and the backup failed part-way.
+- The space check before a recording uses the reserve chosen in Settings, like the watch
+  during the recording, instead of the built-in default.
 - A recovered recording can now be used. Convert accepts an interrupted master once it has
   been recovered (it used to refuse it for having no length), and "Play master" in the
   Library opens the recovered copy, which players can seek in. Recovery first checks that

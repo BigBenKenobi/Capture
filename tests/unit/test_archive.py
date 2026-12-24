@@ -282,6 +282,15 @@ class BackupTests(ArchiveCase):
         self.assertEqual((event["result"], event["reason"]), ("incomplete", "insufficient-space"))
         self.assertEqual(archive.archive_state(self.session), "backup_pending")
 
+    def test_a_fat32_backup_drive_is_refused_before_writing_when_a_file_is_too_large(self):
+        with patch.object(backup, "file_size_limit", return_value=1000):  # smaller than the test master
+            with self.assertRaises(archive.BackupError) as raised:
+                archive.backup_session(self.session, self.backups)
+        self.assertIn("FAT32", str(raised.exception))
+        self.assertIn("Nothing was copied", str(raised.exception))
+        self.assertFalse(self.copy.exists())
+        self.assertEqual(history.events(self.session, "backup")[-1]["result"], "incomplete")
+
     def test_reserve_is_not_demanded_when_nothing_needs_copying(self):
         archive.backup_session(self.session, self.backups)
         usage = shutil.disk_usage(self.backups)

@@ -38,6 +38,35 @@ class Preflight(unittest.TestCase):
         fake = FakeDisk(free)
         return disk.preflight("/captures", seconds, DiskPolicy(**policy), fake.usage, fake.storage)
 
+    def test_fat32_is_refused_up_front_unless_the_timer_keeps_the_file_under_4_gb(self):
+        fake = FakeDisk(500 * GB)
+
+        def check(seconds):
+            return disk.preflight("/media/usb", seconds, DiskPolicy(), fake.usage, fake.storage, lambda _f: 2**32 - 1)
+
+        open_ended = check(None)
+        self.assertEqual((open_ended.level, open_ended.storage), (disk.STOP, disk.STORAGE_FILE_LIMIT))
+        self.assertIn("FAT32", open_ended.message)
+        self.assertIn("about 17 minutes", open_ended.message)
+        self.assertEqual(check(3 * 3600).storage, disk.STORAGE_FILE_LIMIT)
+        self.assertEqual(check(10 * 60).storage, disk.STORAGE_OK)
+
+    def test_the_drive_format_is_read_from_the_mount_table(self):
+        with tempfile.TemporaryDirectory() as folder:
+            table = Path(folder) / "mountinfo"
+            table.write_text(
+                "25 1 8:2 / / rw,relatime shared:1 - ext4 /dev/sda2 rw\n"
+                "90 25 8:17 / /run/media/me/USB\\040STICK rw,nosuid shared:50 - vfat /dev/sdb1 rw,uid=1000\n"
+                "91 25 8:33 / /run/media/me/Big rw,nosuid shared:51 - exfat /dev/sdc1 rw\n"
+                "92 25 8:49 / /run/media/me/Win rw,nosuid shared:52 - fuseblk /dev/sdd1 rw\n"
+            )
+            self.assertEqual(disk.filesystem_type("/run/media/me/USB STICK/captures/new", table), "vfat")
+            self.assertEqual(disk.file_size_limit("/run/media/me/USB STICK/captures", table), 2**32 - 1)
+            self.assertEqual(disk.filesystem_type("/home/me/Videos", table), "ext4")
+            for fine in ("/home/me/Videos", "/run/media/me/Big/x", "/run/media/me/Win/x"):
+                self.assertIsNone(disk.file_size_limit(fine, table))
+            self.assertIsNone(disk.file_size_limit("/home", Path(folder) / "no-such-table"))
+
     def test_estimate_has_headroom(self):
         self.assertEqual(disk.estimate_bytes(3600), int(3600 * RATE * 1.25))
 

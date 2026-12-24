@@ -34,13 +34,19 @@ MODES = ("monitor", "auto_stop", "fixed_duration")
 NORMAL = "normal"
 BLANK = "blank"
 BLUE = "blue"
+SNOW = "snow"  # Static: what many players show after the last recording when they do not switch to blue.
 NO_SIGNAL = "no_signal"
-ENDING = (BLANK, BLUE, NO_SIGNAL)
+ENDING = (BLANK, BLUE, SNOW, NO_SIGNAL)
 
 # Kinds of live signal event that describe each condition.
 EVENT_CONDITIONS = {"blank_video": BLANK, "blue_screen": BLUE, "signal_loss": NO_SIGNAL, "missing_frames": NO_SIGNAL}
 
-DESCRIPTIONS = {BLANK: "a blank picture", BLUE: "a blue screen", NO_SIGNAL: "no video signal"}
+DESCRIPTIONS = {
+    BLANK: "a blank picture",
+    BLUE: "a blue screen",
+    SNOW: "static (snow)",
+    NO_SIGNAL: "no video signal",
+}
 
 
 @dataclass
@@ -291,13 +297,34 @@ def _clock(seconds: float) -> str:
     return f"{seconds} s"
 
 
-def classify_picture(mean_y: float, mean_u: float, mean_v: float, spread_y: float, spread_chroma: float = 0.0) -> str:
+# Static has no picture in it: each point is unrelated to its neighbour, so the average step
+# between neighbours is about 1.13 times the overall spread. Generated static, limited to a
+# tape's bandwidth and passed through the live view's scaler, measured 0.5 to 1.0; test
+# pictures measured 0.02 to 0.08, and 0.18 under very heavy added noise. Not yet measured on
+# a real player's static.
+SNOW_ROUGHNESS = 0.4
+SNOW_SPREAD = 10.0
+
+
+def classify_picture(
+    mean_y: float,
+    mean_u: float,
+    mean_v: float,
+    spread_y: float,
+    spread_chroma: float = 0.0,
+    roughness: float = 0.0,
+) -> str:
     """Rough picture condition from frame statistics (0-255 scale, chroma centred on 128).
 
     ``blank``: flat and near black. ``blue``: flat and strongly blue, as VCRs show without
-    a signal. A dark scene with any detail is ``normal``. This is a hint for monitoring;
-    on its own it proves nothing about the tape.
+    a signal. ``snow``: strong brightness noise with no picture structure and no colour cast;
+    ``roughness`` is the mean brightness step between neighbouring points divided by
+    ``spread_y`` (the smaller of across and down), 0 when not measured. A dark scene with any
+    detail is ``normal``. This is a hint for monitoring; on its own it proves nothing about
+    the tape.
     """
+    if roughness >= SNOW_ROUGHNESS and spread_y >= SNOW_SPREAD and abs(mean_u - 128) < 10 and abs(mean_v - 128) < 10:
+        return SNOW
     flat = spread_y < 6.0 and spread_chroma < 6.0
     if not flat:
         return NORMAL

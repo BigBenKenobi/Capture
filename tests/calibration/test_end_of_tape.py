@@ -159,3 +159,13 @@ def test_picture_classification_does_not_call_dark_scenes_blank():
     assert classify_picture(120, 128, 128, 1.0) == NORMAL, "a flat grey card is not black"
     assert classify_picture(60, 170, 120, 25.0, 12.0) == NORMAL, "a blue sky with clouds is a picture"
     assert classify_picture(16, 128, 128, 2.0, 20.0) == NORMAL
+
+
+def test_static_needs_noise_without_structure_or_colour():
+    from capture.calibration.end_of_tape import SNOW
+
+    assert classify_picture(110, 128, 128, 45.0, 3.0, roughness=1.1) == SNOW
+    assert classify_picture(110, 128, 128, 45.0, 3.0, roughness=0.3) == NORMAL, "a picture has structure"
+    assert classify_picture(110, 128, 128, 45.0, 3.0) == NORMAL, "not measured means not static"
+    assert classify_picture(110, 128, 128, 8.0, 3.0, roughness=1.1) == NORMAL, "faint grain on a flat picture"
+    assert classify_picture(110, 160, 128, 45.0, 3.0, roughness=1.1) == NORMAL, "a colour cast is not static"

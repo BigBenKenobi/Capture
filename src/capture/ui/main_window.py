@@ -877,7 +877,10 @@ class RecordTab(QWidget):
             self.result.setText("<b>No capture device.</b> Plug in the USB-Live2, or choose the test signal as the "
                                 "source to try Capture without it.")
             return
-        space = disk_guard.preflight(self.root, self.duration or None)
+        chosen = app_settings.recording_settings(self.window())
+        # The same reserve and limits as the watch during the recording (Settings), not the defaults.
+        policy = disk_guard.DiskPolicy(**chosen["disk_policy"]) if chosen else disk_guard.DEFAULT_POLICY
+        space = disk_guard.preflight(self.root, self.duration or None, policy)
         if space.storage != disk_guard.STORAGE_OK:
             self.result.setText(f"<b>Cannot use this folder.</b><br>{self.root}<br>{space.message}")
             return
@@ -915,7 +918,6 @@ class RecordTab(QWidget):
                          field_order=self.field.currentData(), output=output, duration=self.duration,
                          stall_after=0, stall_every=60, headless=True, synthetic=self.synthetic, review_clips=False,
                          meter=True, display_awake=self.display_awake.isChecked(), continues=continues)
-        chosen = app_settings.recording_settings(self.window())
         if chosen:
             # The screen stays on if either this tab's box or the Settings window asks for it.
             args.display_awake = args.display_awake or chosen["display_awake"]
