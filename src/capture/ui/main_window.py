@@ -57,6 +57,7 @@ from .edit_tab import EditTab
 from .end_of_tape_control import EndOfTapeControl
 from .library_tab import LibraryTab
 from .queue_tab import QueueTab
+from .single_instance import ALREADY_OPEN, SingleInstance
 
 RESOURCES = Path(__file__).resolve().parents[1] / "resources"
 log = logging.getLogger("capture.ui")
@@ -477,7 +478,7 @@ class RecordTab(QWidget):
         self.test_device.clicked.connect(self.run_device_test)
         self.default_device = self.default_audio = ""  # filled from Settings by app_settings
         self.display_awake = QCheckBox("Keep the screen on while recording")
-        self.display_awake.setToolTip("The computer is always kept from sleeping during a recording. "
+        self.display_awake.setToolTip("The computer is always kept from sleeping during a recording, also with a laptop's lid closed. "
                                       "Tick this to stop the screen blanking and locking as well.")
         self.display_awake.setChecked(str(settings.value("display_awake", "false")).lower() == "true")
         self.display_awake.toggled.connect(lambda on: settings.setValue("display_awake", "true" if on else "false"))
@@ -772,6 +773,8 @@ class RecordTab(QWidget):
             return "This recording's details cannot be read."
         if state.recording not in (RecordingState.INTERRUPTED, RecordingState.RECOVERED):
             return "Only a recording that was interrupted can be continued as a new part."
+        if not self.has_master(session):
+            return "Nothing was recorded here, so there is nothing to continue."
         if not device_guard.is_last_part(session):
             return "This recording already has a later part. Continue from the last part instead."
         stored = read_json(session / "tape.json", {})
@@ -1113,7 +1116,9 @@ class RecordTab(QWidget):
         self.refresh_disk()
         self.alerts.setVisible(False)
         exists = bool(self.output and self.output.exists())
-        if exists and "automatic_checks" not in report and (self.output / "report.json").is_file():
+        if exists and not self.has_master(self.output):
+            self.show_not_started(report)
+        elif exists and "automatic_checks" not in report and (self.output / "report.json").is_file():
             # Saved; the check runs in the background so the next tape can start now.
             check_now = self.check_now()
             text = ("<b style='color:#66bb6a'>✔ Saved.</b> The master is being checked in the background. "
@@ -1127,8 +1132,10 @@ class RecordTab(QWidget):
             self.open_folder.setVisible(True)
             self.copy_details.setVisible(False)
             log.info("Recording saved, check %s: %s", "queued" if check_now else "postponed", self.output)
+            # Details saved in the Library or by the Queue tab while the tape played are kept.
             lifecycle.write_tape(self.output, dict(
-                self.tape_info, finished=datetime.now().isoformat(timespec="seconds"), checks="pending"))
+                self.stored_tape_info(self.output, self.tape_info),
+                finished=datetime.now().isoformat(timespec="seconds"), checks="pending"))
             if check_now:
                 self.checks.add(self.output)
             self.continue_button.setVisible(load_session(self.output).state.recording is RecordingState.INTERRUPTED)
@@ -1137,6 +1144,42 @@ class RecordTab(QWidget):
             self.show_outcome(self.output, report)
         self.set_state("idle")
         self.restart_idle()
+
+    @staticmethod
+    def has_master(folder):
+        try:
+            return (Path(folder) / "master.mkv").stat().st_size > 0
+        except OSError:
+            return False
+
+    @staticmethod
+    def stored_tape_info(folder, fallback):
+        """What tape.json holds now (it may have been edited since the start), else ``fallback``."""
+        stored = read_json(Path(folder) / "tape.json", {})
+        if isinstance(stored, dict) and stored.get("tape"):
+            return {key: value for key, value in stored.items() if not key.startswith("schema")}
+        return dict(fallback)
+
+    def show_not_started(self, report):
+        """The recorder ended without writing a master: say so plainly, never "Saved"."""
+        folder = self.output
+        try:
+            log_text = (folder / "capture.log").read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            log_text = ""
+        why = device_guard.explain_start_failure(log_text)
+        self.result.setText("<b style='color:#ef5350'>✘ The recording did not start. Nothing was saved.</b><br>"
+                            + html.escape(why))
+        self.last_report = report
+        self.open_folder.setVisible(False)
+        self.copy_details.setVisible(True)
+        self.continue_button.setVisible(False)
+        log.warning("Recording did not start: %s — %s; errors: %s", folder, why, report.get("errors") or "none")
+        try:
+            update_state(folder, integrity=IntegrityState.FAILED, reason="the recording did not start")
+        except (OSError, ValueError) as error:
+            log.warning("Could not store the outcome for %s: %s", folder, error)
+        self.recorded.emit(str(folder), False)
 
     @staticmethod
     def interruption_headline(report):
@@ -1163,6 +1206,17 @@ class RecordTab(QWidget):
         if reliability.get("signal_events"):
             text += (f"<br>{reliability['signal_events']} signal event"
                      f"{'s were' if reliability['signal_events'] > 1 else ' was'} noted for review.")
+        for hiccup in report.get("hiccups", []):
+            at = f"{int(hiccup.get('at_seconds', 0) // 60)}:{int(hiccup.get('at_seconds', 0) % 60):02d}"
+            if hiccup.get("kind") == "clock_changed":
+                text += (f"<br>The computer's clock was changed at {at}. Recording carried on; the check looks "
+                         "at the picture and sound around that point.")
+            else:
+                text += (f"<br>Writing to the disk fell behind at {at}"
+                         + (f" for about {hiccup['seconds']:.0f} s" if hiccup.get("seconds") else "")
+                         + ". Recording carried on; the check shows whether anything was lost.")
+        if report.get("preview_glitches"):
+            text += "<br>The live view skipped briefly. The recording itself is not affected."
         return text
 
     def check_finished(self, folder, problem):
@@ -1189,9 +1243,7 @@ class RecordTab(QWidget):
         live = folder == self.output  # Otherwise a newer recording owns the result area.
         tape_info = getattr(self, "tape_info", {}) if live else {}
         if exists:
-            stored = read_json(folder / "tape.json", {})
-            if isinstance(stored, dict) and stored.get("tape"):
-                tape_info = {key: value for key, value in stored.items() if not key.startswith("schema")}
+            tape_info = self.stored_tape_info(folder, tape_info)
         # Recording outcome and master integrity are separate answers; show both.
         state = load_session(folder).state if exists else None
         integrity = state.integrity if state else IntegrityState.FAILED
@@ -1582,6 +1634,15 @@ def theme():
     return THEME.replace("ASSETS", RESOURCES.as_posix())
 
 
+def bring_forward(window):
+    """Show the window that is already open when Capture is started a second time."""
+    window.setWindowState(window.windowState() & ~Qt.WindowState.WindowMinimized)
+    window.show()
+    window.raise_()
+    window.activateWindow()
+    QApplication.alert(window)  # Where the desktop will not raise a window, its taskbar entry asks for attention.
+
+
 def main():
     app = QApplication.instance() or QApplication(sys.argv)
     app.setApplicationName("Capture")
@@ -1592,13 +1653,21 @@ def main():
     if store.get("appearance.theme") == "dark":
         app.setStyle("Fusion")
         app.setStyleSheet(theme())
+    instance = SingleInstance()
+    if not instance.acquire():
+        instance.ask_first_window()
+        log.info("Capture is already open; this start ends here")
+        QMessageBox.information(None, "Capture", ALREADY_OPEN)
+        return 0
     window = MainWindow(store=store)
     diagnostics_logs.install_exception_hooks(window.crash_notifier.crashed.emit)
     window.show()
+    instance.listen(lambda: bring_forward(window))
     app_settings.first_run(window)
     try:
         return app.exec()
     finally:
+        instance.release()
         log.info("Capture closed")
 
 

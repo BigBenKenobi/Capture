@@ -100,7 +100,8 @@ class RecordingGuard:
             self._warn(f"The recording marker could not be written ({error}).")
         if self.inhibitor is not None:
             try:
-                if not self.inhibitor.acquire() and self.inhibitor.problem:
+                self.inhibitor.acquire()
+                if self.inhibitor.problem:  # also set when only the lid could not be covered
                     self._warn(self.inhibitor.problem)
             except Exception as error:  # noqa: BLE001 - nothing here may stop a recording
                 self._warn(f"Could not block suspend ({error}).")

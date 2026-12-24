@@ -33,8 +33,10 @@ suspicion, not a verdict: a dark scene or a quiet passage can look the same. The
 continues, and the event is saved so you can look at that moment later on the
 [quality timeline](vhs-calibration.md).
 
-Capture stops the computer from going to sleep while it is recording. You can lock the
-screen.
+Capture stops the computer from going to sleep while it is recording, also when a laptop's
+lid is closed. You can lock the screen. If the system does not allow the lid part, Capture
+says so when the recording starts: keep the lid open then. This has been tested in software
+only; try closing the lid during a short test recording before trusting it with a tape.
 
 If the disk is about to fill, Capture stops the recording safely while there is still room
 to finish the file properly.

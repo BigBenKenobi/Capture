@@ -264,8 +264,9 @@ been exercised against made-up system files. They are on the hardware list below
 The Record tab has a "Keep the screen on while recording" option (off by default, remembered). Sleep is
 always blocked during a recording; the option also blocks screen blanking and locking.
 
-`SuspendInhibitor` takes a logind lock through `systemd-inhibit --what=sleep --mode=block` for the length
-of a recording. Screen locking is unaffected. `display_awake=True` adds `idle`.
+`SuspendInhibitor` takes a logind lock through `systemd-inhibit --what=sleep:handle-lid-switch
+--mode=block` for the length of a recording. logind ignores a plain sleep lock when a laptop's lid is
+closed, hence the lid lock; if that is refused it falls back to `sleep` alone and warns. Screen locking is unaffected. `display_awake=True` adds `idle`.
 
 The lock is owned by a helper process that only reads from a pipe held by the app. If the app exits,
 crashes or is killed, the pipe closes and the lock is released; a test kills the app with SIGKILL and

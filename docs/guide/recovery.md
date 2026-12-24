@@ -50,8 +50,8 @@ python3 -m capture.recovery ~/Videos/Capture --recover   # salvage those that ne
 
 - Plug the USB-Live2 into the computer itself.
 - Make sure there is enough disk space; Capture tells you before you start.
-- Leave the computer on mains power. Capture prevents automatic sleep while recording, but
-  it cannot prevent a flat battery.
+- Leave the computer on mains power. Capture prevents automatic sleep while recording (and
+  sleep from closing a laptop's lid), but it cannot prevent a flat battery.
 
 ## Not yet proven on hardware
 

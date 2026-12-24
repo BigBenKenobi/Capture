@@ -155,13 +155,28 @@ class Inhibit(unittest.TestCase):
             self.assertNotIn("released", self.lines())
         self.assertFalse(inhibitor.active)
         self.assertTrue(self.wait_for("released"))
-        self.assertIn("--what=sleep", self.lines())  # suspend only: the screen may still lock
+        # Suspend and the laptop lid: the screen may still lock.
+        self.assertIn("--what=sleep:handle-lid-switch", self.lines())
+        self.assertTrue(inhibitor.lid_blocked)
         self.assertIn("--mode=block", self.lines())
 
     def test_display_awake_option(self):
         with SuspendInhibitor(display_awake=True, tool=str(self.tool)):
             self.assertTrue(self.wait_for("locked"))
-        self.assertIn("--what=sleep:idle", self.lines())
+        self.assertIn("--what=sleep:handle-lid-switch:idle", self.lines())
+
+    def test_refused_lid_lock_falls_back_to_the_sleep_lock_with_a_warning(self):
+        self.tool.write_text(
+            '#!/bin/sh\ncase "$*" in *handle-lid-switch*) echo "Access denied" >&2; exit 1;; esac\n' + FAKE_INHIBIT
+        )
+        inhibitor = SuspendInhibitor(tool=str(self.tool))
+        self.assertTrue(inhibitor.acquire())
+        self.assertTrue(inhibitor.active)
+        self.assertFalse(inhibitor.lid_blocked)
+        self.assertIn("lid open", inhibitor.problem)
+        self.assertTrue(self.wait_for("locked"))
+        self.assertIn("--what=sleep", self.lines())
+        inhibitor.release()
 
     def test_lock_is_released_when_the_app_is_killed(self):
         code = (
