@@ -27,6 +27,22 @@ Work for v0.3 and later goes here.
 
 ### Fixed
 
+- Closing a laptop's lid during a recording no longer puts the computer to sleep. The sleep
+  block did not cover the lid; Capture now also holds the lid lock, and says so at the start
+  of a recording when the system refuses it. Not yet tried on a laptop.
+- A recording that could not start (device busy, unplugged, no permission) said "Saved" and
+  offered to continue the tape. It now says that the recording did not start and why, and
+  nothing is queued for checking.
+- A tape is no longer stopped by a brief hiccup. A disk that falls behind for two seconds, a
+  change of the computer's clock or an odd timestamp in the live view each used to end the
+  recording; these rules came from the test runs. The recording now carries on, the event is
+  noted in the result, and the check afterwards still judges the master. A master that stays
+  behind for 30 seconds still stops the recording. Verification runs keep the strict rules.
+- Details saved in the Library (or added by the Queue tab) while a tape was still recording
+  were erased when the recording finished. They are kept now.
+- Starting Capture a second time opens no second window. Two windows shared the same job
+  files: the second stopped the first's background check and deleted the unfinished file of
+  a running conversion. The second start now brings the first window forward and says so.
 - The live view stuttered before and during a recording, although the recording itself was
   complete. It showed every second frame, chosen by a filter that rounds the capture device's
   slightly uneven timestamps, so the picture moved one, two or three frames at a time. It now

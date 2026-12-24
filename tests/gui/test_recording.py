@@ -359,3 +359,77 @@ def test_recording_stays_clean_while_a_conversion_runs_beside_it(make_window, wa
     # The conversion may have been paused to protect the recording; either way it finishes afterwards.
     wait_until(lambda: convert.jobs[0].state not in ("waiting", "running"), 300, "the conversion to finish")
     assert convert.jobs[0].state == "done", (convert.jobs[0].state, convert.jobs[0].error)
+
+
+@needs_engine
+def test_a_clock_change_or_brief_disk_stall_is_noted_and_recording_carries_on(make_window, wait_until, monkeypatch):
+    """A real tape cannot be played again: only a lasting fault may stop it."""
+    import time
+
+    from capture.engine import hardware_capture
+
+    seen = {}
+
+    def changed_once(self):
+        first = seen.setdefault("first", time.monotonic())
+        if time.monotonic() - first > 4 and "fired" not in seen:
+            seen["fired"] = True
+            return True
+        return False
+
+    monkeypatch.setattr(hardware_capture.CaptureClock, "changed", changed_once)
+    record = start_recording(make_window("synthetic"), wait_until, seconds=14)
+    wait_for_result(record, wait_until, 120)
+    report = json.loads((record.output / "report.json").read_text())
+    assert report["stop"]["reason"] not in ("clock changed", "master stopped")
+    assert report["capture_seconds"] >= 13
+    assert [hiccup["kind"] for hiccup in report["hiccups"]] == ["clock_changed"]
+    assert "clock was changed" in record.result.text()
+    assert load_session(record.output).state.recording is RecordingState.COMPLETE
+
+
+@needs_engine
+def test_a_recording_that_cannot_start_never_says_saved(make_window, wait_until, monkeypatch):
+    from capture.engine import hardware_capture
+
+    real = hardware_capture.capture_command
+
+    def broken(args, origin):
+        command = real(args, origin)
+        command[command.index("-i") + 1] = "nosuchfilter=1[out0]"  # FFmpeg cannot open its input, as with a busy device
+        return command
+
+    monkeypatch.setattr(hardware_capture, "capture_command", broken)
+    window = make_window("synthetic")
+    record = window.record
+    outcomes = []
+    record.recorded.connect(lambda folder, passed: outcomes.append(passed))
+    record.tape.setText("Never started")
+    record.button.click()
+    wait_until(lambda: record.state == "idle" and record.recorder is None and record.result.text(), 60, "the failure")
+    text = record.result.text()
+    assert "did not start" in text and "Nothing was saved" in text
+    assert "Saved." not in text
+    assert not record.continue_button.isVisible()
+    assert not record.checks.unfinished()  # nothing to check
+    assert outcomes == [False]
+    assert not (record.output / "master.mkv").exists()
+    assert load_session(record.output).state.integrity is IntegrityState.FAILED
+    assert record.offer_continuation(record.output) is not None
+
+
+@needs_engine
+def test_details_saved_while_recording_survive_the_finish(make_window, wait_until):
+    record = start_recording(make_window("synthetic"), wait_until, seconds=6)
+    tape_file = record.output / "tape.json"
+    wait_until(tape_file.exists, 20, "the tape details file")
+    edited = json.loads(tape_file.read_text())
+    edited.update(title="Christmas 1994", people=["Nan", "Pop"])
+    tape_file.write_text(json.dumps(edited))
+    wait_until(lambda: record.state == "idle" and record.recorder is None, 60, "the recording to finish")
+    saved = json.loads(tape_file.read_text())  # at the save, before the check ends
+    assert saved["title"] == "Christmas 1994" and saved["people"] == ["Nan", "Pop"]
+    assert saved["checks"] == "pending" or saved["checks"] in ("pass", "passed")
+    wait_for_result(record, wait_until)
+    final = json.loads(tape_file.read_text())
+    assert final["title"] == "Christmas 1994" and final["people"] == ["Nan", "Pop"] and final["tape"] == "Test tape"

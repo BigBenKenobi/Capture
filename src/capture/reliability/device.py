@@ -247,6 +247,23 @@ def device_test_command(device, seconds=3, channel=0, ffmpeg="ffmpeg"):
     return [*command, "-t", str(seconds), "-progress", "pipe:1", "-f", "null", "-"]
 
 
+def explain_start_failure(log_text):
+    """Say in plain words why a recording never began, from FFmpeg's log. Always returns a sentence."""
+    log_text = str(log_text)
+    if re.search(r"Device or resource busy", log_text, re.I):
+        return "The capture device is in use by another program. Close it and press Record again."
+    if re.search(r"Permission denied", log_text, re.I):
+        return (
+            "This user is not allowed to use the capture device or the recordings folder. "
+            "For the device, add the user to the 'video' and 'audio' groups."
+        )
+    for cause in classify_capture_failure(log_text):
+        return cause["message"]
+    if re.search(r"No such (file or directory|device)|Cannot open (video|audio) device", log_text, re.I):
+        return "The capture device was not found. Check that it is plugged in, then press Record again."
+    return "The capture program could not begin. Copy the technical details below if this keeps happening."
+
+
 def check_device(device, seconds=3, channel=0, ffmpeg="ffmpeg", run=subprocess.run):
     """Check that the device delivers picture (and sound) right now, without recording anything.
 

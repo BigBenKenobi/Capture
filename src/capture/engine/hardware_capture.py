@@ -30,6 +30,7 @@ END_LAG_SECONDS = 0.5  # Allow final packet boundaries and capture buffering, no
 DRIFT_WINDOW_SECONDS = 5  # Median raw-stamp offset over this much audio at each end.
 MAX_RELATIVE_CLOCK_PPM = 100  # Audio/video span difference allowed on long tapes.
 MAX_AUDIO_TRACKING_SECONDS = 0.02  # Restamped master audio versus device stamps, either end.
+STALL_STOP_SECONDS = 30  # A real tape is only stopped for a master that stays behind this long.
 METER_PIPE = "pipe:METER"  # Replaced by record() with the meter pipe's real descriptor.
 METER_RATE = 8000
 PREVIEW_FRAME_MS = float(1000 / preview.PREVIEW_RATE)
@@ -325,6 +326,13 @@ def record(args, origin, command, ui=None, stop=None):
         previous = {number: signal.signal(number, lambda number, frame: stop.request(signal.Signals(number).name))
                     for number in (signal.SIGINT, signal.SIGTERM)}
     report = {"stalls": [], "errors": [], "received_preview_frames": 0}
+    # The preview stall tests are a verification run: there every oddity stops the capture so it
+    # can be examined. With them off (a real tape) a brief hiccup is noted and recording goes on;
+    # the post-capture check still judges what reached the master.
+    strict = bool(args.stall_after)
+    hiccups = []
+    behind_since = None
+    clock_trusted = True
     process = observer = None
     meter_read = None
     try:
@@ -365,14 +373,31 @@ def record(args, origin, command, ui=None, stop=None):
                     stop.request("observer failure")
                 if elapsed >= next_health:
                     next_health = elapsed + 1
-                    if elapsed > 8 and not stop.reason and (len(latest) != 2 or any(
-                            elapsed - seen > 2 or time.time() - origin - float(pts) > 2
-                            for pts, seen in latest.values())):
-                        report["errors"].append("Master packets stopped advancing on disk.")
-                        stop.request("master stopped")
+                    behind = elapsed > 8 and (len(latest) != 2 or any(
+                        elapsed - seen > 2 or (clock_trusted and time.time() - origin - float(pts) > 2)
+                        for pts, seen in latest.values()))
+                    if not behind:
+                        if behind_since is not None:
+                            hiccups[-1]["seconds"] = round(elapsed - behind_since, 1)
+                        behind_since = None
+                    elif not stop.reason:
+                        if behind_since is None:
+                            behind_since = elapsed
+                            hiccups.append({"kind": "master_behind", "at_seconds": round(elapsed, 1)})
+                        if strict or elapsed - behind_since >= STALL_STOP_SECONDS:
+                            report["errors"].append("Master packets stopped advancing on disk.")
+                            stop.request("master stopped")
                     if clock.changed() and not stop.reason:
-                        report["errors"].append("System wall clock jumped; hardware timing cannot be verified.")
-                        stop.request("clock changed")
+                        if strict:
+                            report["errors"].append("System wall clock jumped; hardware timing cannot be verified.")
+                            stop.request("clock changed")
+                        else:
+                            # Keep recording. The device stamps follow the wall clock, so the jump is
+                            # in the master's timestamps and the post-capture check will report it.
+                            hiccups.append({"kind": "clock_changed", "at_seconds": round(elapsed, 1),
+                                            "seconds": round(time.time() - clock.wallclock_at(time.monotonic()), 3)})
+                            clock = CaptureClock.start()
+                            clock_trusted = False
                 if stall is None and elapsed >= next_stall and not stop.reason:
                     stall = {"start": next_stall, "samples": [], "before_tag": last_tag,
                              "resumed": None, "recovered": False, "skipped_frames": 0}
@@ -407,9 +432,14 @@ def record(args, origin, command, ui=None, stop=None):
                             del buffer[:preview.RGB_BYTES]
                             tag = preview.preview_sequence(pixels, TAG_BITS)
                             if last_tag is not None and tag <= last_tag:
-                                raise RuntimeError("Preview source timestamps did not increase.")
+                                if strict:
+                                    raise RuntimeError("Preview source timestamps did not increase.")
+                                report["preview_glitches"] = report.get("preview_glitches", 0) + 1
+                                continue  # Only the live view is affected; the master is checked separately.
                             if tag / 1000 > time.time() - origin + 0.08:
-                                raise RuntimeError(f"Preview timestamp {tag / 1000:.3f}s runs ahead of the capture clock.")
+                                if strict:
+                                    raise RuntimeError(f"Preview timestamp {tag / 1000:.3f}s runs ahead of the capture clock.")
+                                report["preview_glitches"] = report.get("preview_glitches", 0) + 1
                             if stall and last_tag is not None and tag - last_tag > PREVIEW_FRAME_MS * 1.5:
                                 stall["skipped_frames"] += round((tag - last_tag) / PREVIEW_FRAME_MS) - 1
                             last_tag = tag
@@ -492,9 +522,11 @@ def record(args, origin, command, ui=None, stop=None):
         if window:
             window.close()
         report["stop"] = vars(stop)
+        if hiccups:
+            report["hiccups"] = hiccups
         report["capture_seconds"] = stop.requested_at - started if stop.requested_at is not None else 0
         report["stop_source_seconds"] = (clock.wallclock_at(stop.requested_at) - origin
-                                          if stop.requested_at is not None else None)
+                                          if stop.requested_at is not None and clock_trusted else None)
         report["elapsed_seconds"] = time.monotonic() - started
         report["clean_exit"] = bool(process and process.returncode in (0, 255) and
                                     stop.signal_sent_at is not None and not stop.terminated and not stop.killed)
