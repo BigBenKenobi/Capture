@@ -45,21 +45,21 @@ class StallChecks(unittest.TestCase):
 
     def test_stale_buffered_frames_cannot_count_as_recovery(self):
         # Has frames before/after the wall-clock stall AND skips frames: the old check passed.
-        received = [(0.2, 0), (1.0, 10), (1.9, 20), (5.2, 21), (5.3, 24)]
+        received = [(0.2, 0), (1.0, 20), (1.9, 40), (5.2, 42), (5.3, 48)]
         with self.assertRaisesRegex(RuntimeError, "fresh source frames"):
             check.check_preview_frames(received, resumed=5.1)
 
     def test_fresh_frames_must_recover_promptly(self):
-        received = [(0.2, 0), (1.9, 20), (7.2, 85)]
+        received = [(0.2, 0), (1.9, 40), (7.2, 170)]
         with self.assertRaisesRegex(RuntimeError, "within 1.5s"):
             check.check_preview_frames(received, resumed=5.1)
 
     def test_recovery_uses_actual_resume_time(self):
         with self.assertRaisesRegex(RuntimeError, "fresh source frames"):
-            check.check_preview_frames([(1.0, 10), (5.5, 64)], resumed=5.4)
+            check.check_preview_frames([(1.0, 20), (5.5, 128)], resumed=5.4)
 
     def test_fresh_ordered_preview_with_drops_passes(self):
-        received = [(0.2, 0), (1.9, 20), (5.2, 21), (5.5, 67), (5.6, 68)]
+        received = [(0.2, 0), (1.9, 40), (5.2, 42), (5.5, 134), (5.6, 136)]
         self.assertEqual(check.check_preview_frames(received, resumed=5.1), Fraction(134, 25))
 
 
@@ -144,7 +144,7 @@ class MasterTimingChecks(unittest.TestCase):
                 finally:
                     if process.poll() is None:
                         process.kill()
-        self.assertGreaterEqual(len(sequences), 12)
+        self.assertGreaterEqual(len(sequences), 24)  # every one of the second's 25 frames
         self.assertEqual(sequences, list(range(len(sequences))))
 
 
@@ -207,3 +207,22 @@ class CapabilityChecks(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+@unittest.skipUnless(HAS_FFMPEG, "FFmpeg and ffprobe required")
+class PreviewCadence(unittest.TestCase):
+    def test_jittery_device_timestamps_do_not_make_the_preview_uneven(self):
+        """A capture device stamps frames a millisecond or so early or late. The preview must
+        still show every frame once, in order; resampling it to a fixed rate showed frames
+        one, two or three apart at random, which looked like stutter on a real tape."""
+        jitter = "settb=1/1000000,setpts='(1+N*0.04+(random(0)-0.5)*0.004)*1000000'"
+        output = subprocess.run([
+            "ffmpeg", "-v", "error", "-nostdin", "-f", "lavfi", "-i",
+            "testsrc2=size=720x576:rate=25:duration=4,format=yuv422p",
+            "-vf", f"{jitter},{check.preview_filter('tff', 8, 'n')}",
+            "-fps_mode", "passthrough", "-f", "rawvideo", "-",
+        ], capture_output=True, check=True, timeout=30).stdout
+        frames = [output[at:at + check.RGB_BYTES] for at in range(0, len(output), check.RGB_BYTES)]
+        sequences = [check.preview_sequence(frame) for frame in frames]
+        self.assertEqual(sequences, list(range(100)))
+        self.assertEqual(len(set(frames)), 100)  # no picture repeated

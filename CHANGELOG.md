@@ -43,6 +43,12 @@ Work for v0.3 and later goes here.
 - Starting Capture a second time opens no second window. Two windows shared the same job
   files: the second stopped the first's background check and deleted the unfinished file of
   a running conversion. The second start now brings the first window forward and says so.
+- The live view stuttered before and during a recording, although the recording itself was
+  complete. It showed every second frame, chosen by a filter that rounds the capture device's
+  slightly uneven timestamps, so the picture moved one, two or three frames at a time. It now
+  shows every frame of the tape (25 a second) in step with the device, draws each as soon as it
+  arrives, and skips a picture rather than falling behind when the screen is busy. The recording
+  path is unchanged. Seen on the first real VHS tape.
 - A recording cut short by an unplugged capture device no longer reads as "Checks failed" when the
   saved file is sound. The errors that only describe how the recording ended are set aside, and the
   result says the recording was interrupted and that what was saved passed its checks. A master with

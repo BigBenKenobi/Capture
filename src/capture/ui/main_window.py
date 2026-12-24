@@ -24,7 +24,7 @@ import threading
 import time
 from types import SimpleNamespace
 
-from PySide6.QtCore import QObject, QSettings, Qt, QTimer, QUrl, Signal
+from PySide6.QtCore import QObject, QRect, QSettings, Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import QColor, QDesktopServices, QIcon, QImage, QPainter, QPixmap
 from PySide6.QtWidgets import (
     QApplication, QCheckBox, QComboBox, QFileDialog, QFormLayout, QGridLayout, QGroupBox, QHBoxLayout,
@@ -358,6 +358,11 @@ class LevelMeter(QWidget):
 
 
 class PreviewView(QLabel):
+    """The live picture. A new frame only asks for a repaint, so frames that arrive faster
+    than the screen can draw them replace each other instead of queueing up behind it."""
+
+    changed = Signal()  # a new picture arrived, or the picture went away
+
     def __init__(self):
         super().__init__("No picture")
         self.setAlignment(Qt.AlignmentFlag.AlignCenter)
@@ -367,32 +372,29 @@ class PreviewView(QLabel):
         self.image = None
 
     def show_frame(self, pixels):
+        if self.image is None:
+            self.clear()  # the "No picture" text
         self.image = QImage(pixels, preview.WIDTH, preview.HEIGHT, preview.WIDTH * 3,
                             QImage.Format.Format_RGB888).copy()
-        self.redraw()
+        self.update()
+        self.changed.emit()
 
     def clear_frame(self, text):
         self.image = None
-        self.clear()
         self.setText(text)
+        self.changed.emit()
 
-    def redraw(self):
+    def paintEvent(self, event):  # noqa: N802 (Qt naming)
+        super().paintEvent(event)  # background, and the text while there is no picture
         if self.image is None:
             return
         # Hide the preview's timestamp strip; the picture is shown at 4:3.
-        image = self.image.copy(0, 0, preview.WIDTH, preview.HEIGHT - 8)
-        size = self.size()
-        width = min(size.width(), int(size.height() * 4 / 3))
-        ratio = self.devicePixelRatioF()  # sharp on high-DPI screens
-        pixmap = QPixmap.fromImage(image).scaled(int(width * ratio), int(width * 3 / 4 * ratio),
-                                                 Qt.AspectRatioMode.IgnoreAspectRatio,
-                                                 Qt.TransformationMode.SmoothTransformation)
-        pixmap.setDevicePixelRatio(ratio)
-        self.setPixmap(pixmap)
-
-    def resizeEvent(self, event):
-        self.redraw()
-        super().resizeEvent(event)
+        width = min(self.width(), int(self.height() * 4 / 3))
+        height = int(width * 3 / 4)
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
+        painter.drawImage(QRect((self.width() - width) // 2, (self.height() - height) // 2, width, height),
+                          self.image, QRect(0, 0, preview.WIDTH, preview.HEIGHT - 8))
 
 
 def dot(colour):
