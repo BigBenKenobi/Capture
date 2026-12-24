@@ -35,6 +35,32 @@ def verify_job(folder: Path, on_bytes: Callable[[int], None], cancelled: Callabl
     return BAD, "✘ " + result.summary()
 
 
+def verify_many_job(
+    folders: list[Path], on_bytes: Callable[[int], None], cancelled: Callable[[], bool]
+) -> tuple[str, str]:
+    """Check several recordings one after another; returns ``(colour, message)``.
+
+    A problem with one recording never stops the others from being checked.
+    """
+    unchanged, problems = 0, []
+    for folder in folders:
+        try:
+            result = archive.verify_session(folder, on_bytes=on_bytes, cancelled=cancelled)
+        except archive.Cancelled:
+            raise
+        except (archive.ManifestError, OSError) as error:
+            problems.append(f"{folder.name}: {error}")
+            continue
+        if result.passed:
+            unchanged += 1
+        else:
+            problems.append(f"{folder.name}: {result.summary()}")
+    if problems:
+        text = f"✘ {len(problems)} of {len(folders)} recordings have a problem. " + " ".join(problems)
+        return BAD, text + (f" The other {unchanged} are unchanged." if unchanged else "")
+    return GOOD, f"✔ Unchanged: all {unchanged} recordings match their checksums."
+
+
 def backup_job(
     folder: Path, destination: Path, on_bytes: Callable[[int], None], cancelled: Callable[[], bool]
 ) -> tuple[str, str]:
@@ -61,6 +87,7 @@ class ArchiveActions(QWidget):
 
     progressed = Signal(int)
     finished = Signal(str, str)  # colour, message
+    completed = Signal()  # after the result is shown and the list refreshed
 
     def __init__(self, library, settings=None):
         super().__init__()
@@ -118,6 +145,26 @@ class ArchiveActions(QWidget):
         if folder is not None:
             self._start(folder, "Checking", lambda count, stop: verify_job(folder, count, stop), 1)
 
+    def start_check_many(self, folders: list[Path]) -> bool:
+        """Check several recordings in one go (the re-check reminder). False when it cannot start now."""
+        folders = [Path(folder) for folder in folders]
+        if not folders:
+            return False
+        if self.library.record.busy():
+            self._show(NOTE, BUSY_RECORDING)
+            return False
+        if self.running():
+            return False
+        total = 0
+        for folder in folders:
+            try:
+                total += archive.total_bytes(folder)
+            except (archive.ManifestError, OSError):
+                pass  # the check itself reports what is wrong with this one
+        name = folders[0].name if len(folders) == 1 else f"{len(folders)} recordings"
+        self._start(folders[0], "Checking", lambda count, stop: verify_many_job(folders, count, stop), 1, total, name)
+        return True
+
     def start_backup(self):
         folder = self._ready()
         if folder is None:
@@ -130,13 +177,17 @@ class ArchiveActions(QWidget):
         # The master is read once from the recording and once back from the backup drive.
         self._start(folder, "Backing up", lambda count, stop: backup_job(folder, destination, count, stop), 2)
 
-    def _start(self, folder: Path, verb: str, job, passes: int):
-        try:
-            total = max(1, archive.total_bytes(folder) * passes)
-        except (archive.ManifestError, FileNotFoundError, OSError):
-            total = max(1, (folder / "master.mkv").stat().st_size * passes) if (folder / "master.mkv").exists() else 1
+    def _start(self, folder: Path, verb: str, job, passes: int, total: int | None = None, name: str | None = None):
+        if total is not None:
+            total = max(1, total)
+        else:
+            try:
+                total = max(1, archive.total_bytes(folder) * passes)
+            except (archive.ManifestError, FileNotFoundError, OSError):
+                master = folder / "master.mkv"
+                total = max(1, master.stat().st_size * passes) if master.exists() else 1
         self._cancel = False
-        self._show("", f"{verb} {folder.name}…")
+        self._show("", f"{verb} {name or folder.name}…")
         self.bar.setValue(0)
         self.bar.setVisible(True)
         self.check.setEnabled(False)
@@ -202,6 +253,7 @@ class ArchiveActions(QWidget):
                 if self.library.list.item(row).data(Qt.ItemDataRole.UserRole) == str(selected):
                     self.library.list.setCurrentRow(row)
         self._show(colour, message)
+        self.completed.emit()
 
     def _show(self, colour: str, message: str):
         self.status.setStyleSheet(f"color: {colour};" if colour else "")

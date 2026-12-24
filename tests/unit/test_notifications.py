@@ -21,7 +21,7 @@ class Clock:
         return self.now
 
 
-def test_event_names_are_the_planned_ones_plus_a_failed_backup():
+def test_event_names_are_the_planned_ones_plus_a_failed_backup_and_the_recheck_reminder():
     assert {event.value for event in Event} == {
         "backup_failed",
         "recording_completed",
@@ -32,6 +32,7 @@ def test_event_names_are_the_planned_ones_plus_a_failed_backup():
         "backup_completed",
         "low_disk_space",
         "signal_loss",
+        "recheck_due",
     }
 
 

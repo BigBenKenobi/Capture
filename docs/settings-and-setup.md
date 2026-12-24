@@ -23,7 +23,7 @@ Guarantees (`capture.settings.store`, tested in `tests/unit/test_settings_store.
 | `folders` | Default capture folder, default backup folder |
 | `devices` | Default capture device, audio device, video input, video standard (PAL) |
 | `conversion` | Default conversion preset |
-| `verification` | Check after recording (automatic, ask, postpone) |
+| `verification` | Check after recording (automatic, ask, postpone); days before the re-check reminder (0 = off) |
 | `notifications` | Desktop notifications, sound, repeat interval, one switch per event |
 | `disk` | Warning and urgent thresholds in minutes of recording left, finishing reserve |
 | `background` | Jobs while idle, jobs while recording, processor load limit |
