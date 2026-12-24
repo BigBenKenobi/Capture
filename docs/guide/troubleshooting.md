@@ -32,6 +32,7 @@ It checks the most common causes and says what to do about each.
 | Recording stopped by itself | Read the message on the Record tab. Causes: the timer, end-of-tape set to stop automatically, low disk space, or the device disappearing |
 | "Interrupted" after a crash or power cut | See [Recovering an interrupted recording](recovery.md) |
 | "Interrupted" after the USB-Live2 was unplugged, and no Recover button | Expected. The file was finished properly up to the moment of unplugging, so nothing needs recovering |
+| "Checks failed" after the USB-Live2 was unplugged | A sound file now reads "Recording was interrupted. What was saved passed its checks". If it still says "Checks failed", the check found a problem the unplugging does not explain, and the result names it. Recordings checked by an older version keep their old result |
 | Checks failed | See [Checking a recording](recording-verification.md). The master is kept |
 
 ## Copies and conversion

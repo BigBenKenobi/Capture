@@ -1251,6 +1251,7 @@ class RecordTab(QWidget):
             integrity = IntegrityState.FAILED  # e.g. the recorder could not start
         loss = report.get("signal_loss") if isinstance(report.get("signal_loss"), dict) else {}
         signal_lost = bool(loss.get("explained")) and integrity is IntegrityState.PASSED
+        device_loss = report.get("device_loss") if isinstance(report.get("device_loss"), dict) else {}
         if integrity is IntegrityState.PASSED:
             text = "<b style='color:#66bb6a'>✔ Saved and checked.</b>"
             if signal_lost:
@@ -1268,6 +1269,9 @@ class RecordTab(QWidget):
             elif state.recording is RecordingState.INTERRUPTED:
                 text = ("<b style='color:#ffa726'>⚠ Recording was interrupted.</b> "
                         "What was saved passed its checks.")
+                if device_loss.get("explained"):
+                    text += (" The errors the device caused as it went are kept in the recording's report; "
+                             "they do not affect the saved file.")
             clock_info = report.get("audio_clock", {})
             if clock_info:
                 text += (f"<br>Audio tracks the device clock to "
@@ -1275,6 +1279,9 @@ class RecordTab(QWidget):
         elif integrity is IntegrityState.FAILED:
             text = "<b style='color:#ef5350'>✘ Checks failed.</b><br>" + "<br>".join(
                 report.get("errors", [])[:5])
+            if device_loss.get("why_not"):
+                text += ("<br>Losing the capture device does not explain all of this: "
+                         f"{html.escape(str(device_loss['why_not']))}.")
         else:
             text = (f"<b style='color:#ffa726'>⚠ {integrity.label}.</b> "
                     "The recording is saved but has not been verified.")

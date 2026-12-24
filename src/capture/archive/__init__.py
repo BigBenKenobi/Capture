@@ -28,6 +28,7 @@ from .manifest import (
     generate_manifest,
     read_manifest,
 )
+from .reminder import Due, due_sessions
 from .verify import (
     FileResult,
     VerifyResult,
@@ -45,6 +46,7 @@ __all__ = [
     "BackupPlan",
     "BackupResult",
     "Cancelled",
+    "Due",
     "FileChanged",
     "FileResult",
     "InsufficientSpace",
@@ -56,6 +58,7 @@ __all__ = [
     "VerifyResult",
     "archive_state",
     "backup_session",
+    "due_sessions",
     "find_sessions",
     "generate_manifest",
     "last_verification",

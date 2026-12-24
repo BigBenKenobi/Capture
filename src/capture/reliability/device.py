@@ -23,6 +23,11 @@ _INPUT_LINE = re.compile(r"video4linux2|v4l2|alsa|VIDIOC_|demux|\bin#\d|Error (d
 _GONE = re.compile(r"No such device|Input/output error", re.I)
 
 
+def is_disconnection_line(line):
+    """True for an FFmpeg log line that says the capture device itself went away."""
+    return bool(_INPUT_LINE.search(line) and _GONE.search(line))
+
+
 def classify_capture_failure(log_text):
     """Explain why FFmpeg stopped, from its log. Returns a list of ``{"kind", "message"}``.
 
@@ -31,7 +36,7 @@ def classify_capture_failure(log_text):
     """
     causes = {}
     for line in str(log_text).splitlines():
-        if _INPUT_LINE.search(line) and _GONE.search(line):
+        if is_disconnection_line(line):
             causes.setdefault("device_disconnected", "The capture device stopped responding or was unplugged.")
             continue
         storage = classify_write_error(line)

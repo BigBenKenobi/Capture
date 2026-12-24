@@ -109,6 +109,39 @@ Seen on the hardware (2026-12-22, `kill -9` of Capture while recording from the 
 finished a 33.3 s master that decodes cleanly, the Library showed it as interrupted, and nothing
 checked it. That gap is what this closes. Not yet repeated on the hardware with this change.
 
+### A recording cut short by an unplugged device
+
+When the capture device is unplugged, FFmpeg finishes the master by itself and exits. The recorder's
+report then says "Capture exited unexpectedly", the sound card's last moment is logged as an xrun (which
+the check reports as "input/timestamp errors") and the master ends a little before the recorder noticed.
+Those errors describe how the recording ended, not the state of the file, yet they used to make the
+result read "Checks failed".
+
+`capture.verification.device_loss` now re-reads the evidence after the check. The errors are taken out of
+the integrity verdict only when all of this holds:
+
+- `capture.log` shows the device going away ("No such device" or "Input/output error" on a capture input);
+- the master was decoded in full and matches the input audit;
+- every error is one a vanishing device causes: the unexpected exit, the master no longer growing, a
+  cut-off preview picture, the master ending before the stop, and input warnings in the log;
+- every input warning in the log comes at or after the line where the device went;
+- any timestamp gap is in the last two seconds of its track, and the clock error left without those gaps
+  is within the engine's allowance.
+
+The result then reads "Recording stopped: The capture device stopped responding or was unplugged" and
+"Recording was interrupted. What was saved passed its checks." The recording state stays interrupted,
+`automatic_checks` is `incomplete` (never `pass`), and the errors are kept in `report.json` under
+`device_loss.set_aside_errors`.
+
+If anything is left unexplained the report is untouched and the result still reads "Checks failed", with
+a line saying what the loss of the device does not explain. That covers a master that differs from what
+the device delivered or cannot be decoded, a sound dropout logged before the unplug, a gap in the middle
+of the recording, and sound that drifted from the device clock. A recording that had both a loss of the
+picture signal earlier on and an unplug is also left as failed for now.
+
+Recordings checked before this change keep their old result. Tested with made-up evidence built on the
+log lines FFmpeg printed on the USB-Live2 (2026-12-22); not yet repeated on the hardware.
+
 ### Segmented recording: evaluated, not adopted
 
 The question was whether splitting the master into segments would improve recovery. Finding: no, for the
@@ -359,6 +392,8 @@ USB-Live2 and a PlayStation 2.
       the file to be finished before closing." with OK, and the recording carries on undisturbed
 - [x] Recording timer completion
 - [x] USB disconnection, 2026-12-22 on the USB-Live2: 18 s kept, file finalised, marked interrupted, disconnection event saved. FFmpeg's lines were `ioctl(VIDIOC_DQBUF): No such device`, an ALSA xrun, then `ALSA read error: No such device`, which the classifier recognises.
+- [ ] Unplug the USB-Live2 mid-recording again: the result should read "Recording was interrupted. What was
+  saved passed its checks", not "Checks failed"
 - [ ] Composite lead removal and reconnection (also: tune blank and blue thresholds)
 - [ ] Audio interruption
 - [ ] Three-hour continuous PS2 capture

@@ -7,6 +7,14 @@ development plan (v0.2 engineering foundation, v0.3 reliable recording, and so o
 
 Work for v0.3 and later goes here.
 
+### Added
+
+- Re-check reminder. When a stored recording has not been re-read against its checksums for
+  180 days, the Library shows a reminder naming the recordings that are due, with a button that
+  checks them all one after another. The number of days is a setting (0 turns it off), and a
+  desktop notification about it is sent at most once a week. Looking for due recordings reads
+  only small history files and never happens while recording.
+
 ### Documentation
 
 - The README is now a short introduction. The recorder's test evidence and hardware checklist
@@ -35,6 +43,10 @@ Work for v0.3 and later goes here.
 - Starting Capture a second time opens no second window. Two windows shared the same job
   files: the second stopped the first's background check and deleted the unfinished file of
   a running conversion. The second start now brings the first window forward and says so.
+- A recording cut short by an unplugged capture device no longer reads as "Checks failed" when the
+  saved file is sound. The errors that only describe how the recording ended are set aside, and the
+  result says the recording was interrupted and that what was saved passed its checks. A master with
+  real damage, or an error the unplug does not explain, still fails.
 - Viewing copies of a recording whose first frame arrived more than a quarter of a second late
   were made correctly and then discarded, because the expected length included that delay. Seen
   on the first real VHS tape.

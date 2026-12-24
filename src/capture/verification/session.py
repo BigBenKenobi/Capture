@@ -26,6 +26,7 @@ from ..metadata.states import RecordingState
 from ..recording import lifecycle, preservation
 from ..recovery.marker import marker_status
 from ..recovery.matroska import container_state
+from .device_loss import explain_device_loss
 from .signal_loss import explain_signal_loss
 
 log = logging.getLogger("capture.verification")
@@ -133,9 +134,14 @@ def verify_session(folder: str | os.PathLike[str]) -> dict[str, Any]:
     if warning:
         log.warning("%s", warning)
     hardware.validate_session(args, float(origin), lifecycle.stamp_report(report))
+    # An unplugged capture device leaves errors about how the recording ended. When they are all
+    # accounted for by the device going away, the integrity verdict rests on the audit alone and
+    # the recording stays "interrupted".
+    explain_device_loss(folder, report, hardware.hashes)
     # A lost input signal leaves video gaps that the engine reports as timing errors. When every
     # gap is accounted for by a noted loss it becomes its own outcome, never a plain pass.
-    if explain_signal_loss(folder, report, hardware.hashes).get("signal_loss"):
+    explain_signal_loss(folder, report, hardware.hashes)
+    if report.get("device_loss") or report.get("signal_loss"):
         hardware.write_json(folder / "report.json", report)
     notes = [lifecycle.checking_finished(folder, report)]
     notes += preservation.capture_checked(folder, report, float(origin))
