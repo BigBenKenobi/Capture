@@ -5,11 +5,21 @@ what has not been proven.
 
 ## The most important one
 
-**Capture has not yet been validated with a VHS player and real tapes.** Everything has been
+**Capture has only been tried once with a VHS player and a real tape.** Everything has been
 tested with generated signals, and the recorder has been tested on the Fedora workstation
 with a USB-Live2 and a PAL PlayStation 2. Until real-tape validation is done, do not treat a
 "passed" recording of an irreplaceable tape as the end of the matter: watch the result, keep
 the tape, and back up.
+
+## Seen on a real VHS tape so far
+
+One five-minute recording on 23 December 2026, on a Fedora laptop with a USB-Live2:
+
+- All 7,502 frames were in the master, with no gaps or repeats.
+- The tape measured as top field first. Other tapes and players may differ.
+- It showed up two faults, both since corrected: a stuttering live view, and viewing copies
+  that were made correctly and then thrown away. The live view fix has not been watched with
+  a tape yet.
 
 ## Still to be validated with real VHS tapes
 
@@ -42,7 +52,8 @@ of the repository:
 - [ ] Checking a recording that a crash cut short, and the **Recover** button.
 - [ ] Three-hour and four-hour continuous recordings, with memory use watched.
 - [ ] Recording while a check or a conversion runs.
-- [ ] Sleep prevention on the real desktop.
+- [ ] Sleep prevention on the real desktop, and with a laptop's lid closed.
+- [ ] The result shown after unplugging the USB-Live2, since it was reworded.
 - [ ] Installing the RPM on the real machine and starting Capture from the application list.
 - [ ] Desktop notifications.
 - [ ] Backup of a multi-hour recording to an external drive.

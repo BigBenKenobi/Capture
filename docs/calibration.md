@@ -19,7 +19,8 @@ Status on 22 December 2026:
 | End-of-tape controls on the Record tab | yes | passed (offscreen) | pending | pending |
 
 Generated clips prove that the tools measure correctly. They say nothing about a deck, a
-tape or the USB-Live2; those rows stay pending until they are run on the hardware.
+tape or the USB-Live2; those rows stay pending until they are run on the hardware. The field
+order of one real tape has been measured since; see the end of this page.
 
 ## The Calibrate tab
 
@@ -200,7 +201,10 @@ text, Markdown, CSV or JSON and never replace an existing file.
 
 ## Still to be validated on real tapes (plan section 3.6)
 
-All pending until a deck and representative tapes are available: field order on moving
+The first real recording, five minutes of one tape on 23 December 2026, measured as top field
+first. One tape does not settle any item here.
+
+All still pending: field order on moving
 interlaced footage, physical audio sync and drift over a full tape, tracking disturbances,
 head-switching noise, blank sections between recordings, programme boundaries, signal
 recovery, degraded footage, end-of-tape behaviour, and one full-length tape. Findings and

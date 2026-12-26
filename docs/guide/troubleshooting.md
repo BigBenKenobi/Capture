@@ -8,6 +8,7 @@ It checks the most common causes and says what to do about each.
 | Symptom | Try |
 |---|---|
 | Nothing happens from the application list | Run `capture` in a terminal and read the message |
+| "Capture is already open" | Only one window can be open at a time, so that two cannot disturb each other's work. The open window comes forward; use that one |
 | "The Capture window needs PySide6" | `sudo dnf install python3-pyside6` |
 | A message about a damaged settings file | Capture has set the damaged file aside and started with defaults. Your recordings are not affected. The old file is in `~/.config/capture/` with `.damaged-` in its name |
 
@@ -27,6 +28,8 @@ It checks the most common causes and says what to do about each.
 | Symptom | Try |
 |---|---|
 | Capture will not start recording: not enough space | Free up space, choose another folder under **Save to**, or pick a shorter time. An hour needs about 12 GB |
+| "This drive is formatted as FAT32" | FAT32 cannot hold a file over 4 GB, about 20 minutes of tape. Record to a drive with another format, or set a short time under **Stop after** |
+| "The recording did not start" | The message gives the reason, such as the device being unplugged or in use by another program. Nothing was recorded; fix it and press **Record** again |
 | A low disk space warning during recording | Capture will stop safely before the disk is full. Free space on that drive if you can do so without disturbing the recording |
 | A signal warning during recording | It is recorded as an event and the recording continues. Look at that moment afterwards on the quality timeline |
 | Recording stopped by itself | Read the message on the Record tab. Causes: the timer, end-of-tape set to stop automatically, low disk space, or the device disappearing |

@@ -22,6 +22,9 @@ Work for v0.3 and later goes here.
 - The guides no longer point to a release that does not exist, say that a check can run while
   the next tape records, and list the USB-Live2 checks that passed on 22 December.
 - `docs/architecture.md` describes the packages that exist now.
+- The README and guides say what the first real VHS recording showed and what is still
+  untested, and cover removed recordings, continuing a tape from the Library, recovered
+  copies, FAT32 drives, and starting Capture twice.
 - Removed an unused empty package (`capture.devices`), a duplicate icon and two out-of-date
   screenshots.
 
@@ -108,8 +111,8 @@ Work for v0.3 and later goes here.
   calibration profile, and whether a finished recording is checked automatically, on
   request, or later. A postponed check leaves the recording marked "not yet checked" and is
   started from **Diagnostics > Check recordings not yet checked**.
-- Removed two settings that nothing acted on ("write checksums after recording" and the
-  re-check reminder). Checksums are always written.
+- Removed the "write checksums after recording" setting, which nothing acted on. Checksums are
+  always written.
 
 ## 0.2.0 (22 December 2026): engineering foundation
 

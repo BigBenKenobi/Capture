@@ -14,8 +14,9 @@ Every clip, restored copy and viewing copy is made from it.
 **[Get started](#quick-start)** · [User guide](docs/guide/README.md) · [Supported hardware](docs/guide/supported-hardware.md) · [Known limitations](docs/guide/known-limitations.md)
 
 > [!IMPORTANT]
-> Capture is a pre-release and **has not been tested with a VHS player and real tapes yet**. It has been tested with
-> generated signals and with a USB-Live2 recording a PAL PlayStation 2. Keep your tapes, and watch the results.
+> Capture is a pre-release and **not yet proven on real tapes**. So far it has made one five-minute recording from a VHS
+> tape, with every frame present. Sound sync, the end of a tape and full-length tapes are still to be tested. Keep your
+> tapes, and watch the results.
 
 <p align="center">
   <img src="docs/assets/app-edit.png" width="49%" alt="Edit tab: a generated test picture, the sound waveform, and a programme marked out on the tape">

@@ -48,5 +48,5 @@ yet. A PAL player must be used with PAL tapes.
 ## What has been tested
 
 The USB-Live2 has been tested on the Fedora workstation with a PAL PlayStation 2 on the
-composite input, including 30-minute recordings. It has **not yet been tested with a VHS
-player and a real tape**. See [Supported hardware](supported-hardware.md).
+composite input, including 30-minute recordings. With a VHS player it has made **one
+five-minute recording of a real tape** so far. See [Supported hardware](supported-hardware.md).

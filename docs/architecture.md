@@ -19,6 +19,8 @@ src/capture/
         main_window.py        the window, the Record tab, theme, main()
         conversion_tab.py     Convert tab: profiles, restoration, previews, queue
         library_tab.py, edit_tab.py, queue_tab.py, calibrate_tab.py    the other tabs
+        single_instance.py    keeps Capture to one window, because windows share job files
+        recheck_reminder.py   the Library's reminder to check stored recordings again
     settings/           paths, the settings store (store.py) and `capture settings`;
                         see docs/settings-and-setup.md
     firstrun/           first-run setup checks and `capture setup-check`
@@ -171,7 +173,9 @@ verification.
 | --- | --- |
 | Start-up, Diagnostics menu, crash dialog | `test_window_diagnostics.py` |
 | Source selection, start, stop, timer, early stop, close while recording, post-capture checks, failed checks, missing FFmpeg, missing device, bad folder | `test_recording.py` |
-| Library discovery, damaged metadata | `test_library.py` |
+| Library discovery, damaged metadata | `test_library.py`, `test_library_tab.py` |
+| Re-check reminder, starting Capture a second time | `test_recheck_reminder.py`, `test_single_instance.py` |
+| Edit, Queue and Calibrate tabs | `test_edit_tab.py`, `test_queue_tab.py`, `test_queue_batch_steps.py`, `test_calibrate_tab.py` |
 | Conversion queue: create, complete, cancel, fail, invalid settings, damaged saved settings | `test_conversion.py` |
 
 ## Session files written today (layout 1)
