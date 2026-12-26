@@ -19,10 +19,12 @@ Every clip, restored copy and viewing copy is made from it.
 > tapes, and watch the results.
 
 <p align="center">
-  <img src="docs/assets/app-edit.png" width="49%" alt="Edit tab: a generated test picture, the sound waveform, and a programme marked out on the tape">
-  <img src="docs/assets/app-field-order.png" width="49%" alt="Calibrate tab: the same picture shown top field first and bottom field first, with the measured result">
+  <img src="docs/assets/app-record.png" width="49%" alt="Record tab while recording: live picture, sound meters, tape name, stop timer, and a status panel showing no missing frames">
+  <img src="docs/assets/app-convert.png" width="49%" alt="Convert tab: before and after pictures, the conversion queue, and the settings for an H.264 viewing copy">
+  <img src="docs/assets/app-library.png" width="49%" alt="Library tab: two recordings that passed their checks, with a form for the selected tape's details">
+  <img src="docs/assets/app-edit.png" width="49%" alt="Edit tab: a programme marked out on the timeline of a recording">
 </p>
-<p align="center"><sub>Editing a recording, and measuring its field order. Both show generated test pictures, not tapes.</sub></p>
+<p align="center"><sub>The Record, Convert, Library and Edit tabs, using the built-in test signal instead of a tape.</sub></p>
 
 ## What it does
 
