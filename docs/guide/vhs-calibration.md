@@ -33,6 +33,8 @@ If there is not enough movement to tell, Capture says **unknown**. It does not g
 tape never silently inherits the previous tape's answer. Copies that need deinterlacing
 will ask you to settle the field order first.
 
+![Calibrate tab: the same generated picture shown top field first and bottom field first, with the measured result](../assets/app-field-order.png)
+
 ## Device profiles
 
 Once you trust a result, **Save this tape's calibration** stores the field order and any
