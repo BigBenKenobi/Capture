@@ -42,7 +42,8 @@ Capture is careful to say what kind of evidence stands behind each feature:
 
 - **Automated**: tested on every change with generated picture and sound.
 - **Hardware**: tested on the Fedora workstation with the USB-Live2 and a PlayStation 2.
-- **Real VHS**: tested with a VHS player and real tapes. **Not done yet for any feature.**
+- **Real VHS**: tested with a VHS player and real tapes. **Only just begun**: one five-minute
+  recording so far.
 
 The guides mark anything that still waits for hardware or real tapes. See
 [Known limitations](known-limitations.md) for the full list.

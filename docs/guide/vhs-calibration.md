@@ -6,7 +6,7 @@ order, end-of-tape detection and the quality timeline. Sound timing has its own 
 [Audio synchronisation](audio-sync.md).
 
 **Status:** every tool here has been tested with generated clips. **None has yet been
-validated with a VHS player and real tapes.** Treat the first results on your own tapes as
+validated on real tapes**, beyond measuring the field order of one. Treat the first results on your own tapes as
 measurements to check by eye.
 
 ## Field order

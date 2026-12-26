@@ -25,6 +25,10 @@ Recovery:
 3. Decodes the copy completely and compares it with the notes taken during recording.
 4. Reports **how much survived** and what could not be verified.
 
+Afterwards you can use the recovered copy like any other recording: **Play master** in the
+Library opens it, and the Convert tab accepts the recording. Recovery needs room on the disk
+for the copy, and says so before writing anything if there is not enough.
+
 You can run recovery again; each attempt gets its own new folder and never replaces an
 earlier one.
 
@@ -56,5 +60,6 @@ python3 -m capture.recovery ~/Videos/Capture --recover   # salvage those that ne
 ## Not yet proven on hardware
 
 Recovery has been tested by deliberately killing recordings of generated signals. Unplugging
-the real USB-Live2, pulling the video lead and a real power cut are still to be tested on
-the workstation. See [Known limitations](known-limitations.md).
+the USB-Live2 and pulling the video lead have been tried on the workstation, and the
+recording was kept each time. The **Recover** button and a real power cut are still to be
+tested there. See [Known limitations](known-limitations.md).

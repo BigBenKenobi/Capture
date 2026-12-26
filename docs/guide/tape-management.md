@@ -24,8 +24,10 @@ Along the top:
 | **Open folder** | Shows the recording's files |
 | **Edit…** | Opens it on the Edit tab to mark, split and export programmes |
 | **Convert…** | Sends it to the Convert tab |
+| **Continue tape…** | Records the rest of an interrupted tape as a new part |
 | **Rename…** | Changes the tape's label |
 | **Remove…** | Moves the recording out of the library. Nothing is deleted |
+| **Removed recordings…** | Puts a removed recording back, or deletes it for good |
 | **Check files** | Re-reads the recording against its checksums |
 | **Back up…** | Makes a verified backup copy ([Backing up](archival-backup.md)) |
 | **Find duplicates** | Looks for the same tape recorded or copied twice |
@@ -95,7 +97,11 @@ refuses to replace an existing file.
 ## Removing a recording
 
 **Remove…** moves the recording out of the library after asking you to confirm. Nothing is
-deleted, and the recording can be put back. Capture never deletes a master on its own.
+deleted, so it still uses its disk space.
+
+**Removed recordings…** lists what you have removed. You can put a recording back, or delete
+it for good after typing its name. That deletes the master and cannot be undone. It is the
+only place in Capture that deletes a master, and Capture never does so on its own.
 
 ## Not yet proven
 

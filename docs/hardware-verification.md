@@ -4,7 +4,7 @@ The engineering evidence behind the recorder: how the live viewer shares one cap
 
 **Hardware verification: IN PROGRESS.** On 20 December 2026 a USB-Live2 (newer em28xx revision, USB ID 2040:c220) with a PlayStation 2 as the PAL composite source passed the 60-second and 30-minute captures and the Ctrl+C, SIGTERM, stop-during-stall and early-stop shutdown cases. Field order on a real tape, physical audio sync, and the Stop button and window close still need the checklist below.
 
-The checklist below covers the command-line recorder. Checks of the app window on the USB-Live2 are listed in [reliability.md](reliability.md#hardware-verification-still-to-do-212). **No real VHS tape has been captured yet.**
+The checklist below covers the command-line recorder. Checks of the app window on the USB-Live2 are listed in [reliability.md](reliability.md#hardware-verification-still-to-do-212). **One five-minute VHS recording has been made so far**, with the app on 23 December 2026; see [known limitations](guide/known-limitations.md#seen-on-a-real-vhs-tape-so-far). It does not complete any item below.
 
 ## Try the live preview
 
